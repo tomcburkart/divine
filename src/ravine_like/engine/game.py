@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from . import rules
 from .actions import Action
+from .entities import Player
 from .rng import GameRNG
 from .state import GameState, Status
 
@@ -25,8 +26,6 @@ class Game:
             raise ValueError("a game needs at least one player")
         if len({pid for pid, _ in players}) != len(players):
             raise ValueError("duplicate player ids")
-        from .entities import Player
-
         self.state = GameState(
             seed=seed,
             rng_state=GameRNG(seed).state,

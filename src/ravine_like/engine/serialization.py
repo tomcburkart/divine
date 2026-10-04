@@ -11,7 +11,7 @@ from .state import GameState, Phase, Status
 
 
 def action_to_dict(action: Action) -> dict[str, Any]:
-    return {"type": action.kind, **{k: v for k, v in asdict(action).items()}}
+    return {"type": action.kind, **asdict(action)}
 
 
 def action_from_dict(data: dict[str, Any]) -> Action:

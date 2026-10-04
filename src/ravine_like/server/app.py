@@ -64,7 +64,11 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
         player_id: str | None = None
         try:
             while True:
-                msg = await ws.receive_json()
+                try:
+                    msg = await ws.receive_json()
+                except ValueError:
+                    await ws.send_json(protocol.error("malformed message"))
+                    continue
                 kind = msg.get("type") if isinstance(msg, dict) else None
                 if player_id is None:
                     if kind != protocol.JOIN_GAME:
@@ -95,7 +99,12 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
                             protocol.message(protocol.GAME_STATE, **room.state_view(player_id)),
                         )
                 elif kind == protocol.READY:
-                    if room.set_ready(player_id):
+                    try:
+                        started = room.set_ready(player_id)
+                    except RoomError as exc:
+                        await ws.send_json(protocol.error(str(exc)))
+                        continue
+                    if started:
                         await c.broadcast(room, protocol.message(protocol.GAME_STARTED))
                         await c.broadcast_state(room)
                     else:

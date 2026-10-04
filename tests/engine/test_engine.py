@@ -52,7 +52,8 @@ def test_loss_by_round_limit():
     g = Game([("a", "Ann")], seed=1)
     while not g.is_over:
         g.step("a", Rest())
-    assert g.state.status is Status.LOST or g.state.status is Status.WON
+    assert g.state.status is Status.LOST
+    assert g.state.round > g.state.max_rounds or not g.state.players[0].alive
 
 
 def test_determinism_serialization_and_replay():

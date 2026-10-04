@@ -41,6 +41,8 @@ class GameRoom:
     def join(self, name: str, player_id: str | None = None) -> LobbyPlayer:
         """Join (or rejoin with a previously issued player id)."""
         if player_id and player_id in self.players:
+            if self.players[player_id].connected:
+                raise RoomError("player already connected")
             self.players[player_id].connected = True
             return self.players[player_id]
         if self.started:
@@ -59,9 +61,14 @@ class GameRoom:
 
     def set_ready(self, player_id: str) -> bool:
         """Mark ready; returns True if this started the game."""
+        if player_id not in self.players:
+            raise RoomError("unknown player")
         self.players[player_id].ready = True
         if not self.started and all(p.ready for p in self.players.values()):
-            self.game = Game([(p.id, p.name) for p in self.players.values()], seed=self.seed or 0)
+            self.game = Game(
+                [(p.id, p.name) for p in self.players.values()],
+                seed=self.seed if self.seed is not None else 0,
+            )
             return True
         return False
 
