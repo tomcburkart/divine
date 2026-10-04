@@ -1,0 +1,6 @@
+{
+  "name": "ravine-like-web",
+  "private": true,
+  "scripts": { "build": "tsc -p ." },
+  "devDependencies": { "typescript": "^5.4.0" }
+}
