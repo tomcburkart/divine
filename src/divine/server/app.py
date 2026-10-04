@@ -37,7 +37,7 @@ class Connections:
 
 
 def create_app(manager: RoomManager | None = None) -> FastAPI:
-    app = FastAPI(title="ravine-like")
+    app = FastAPI(title="divine")
     manager = manager or RoomManager()
     conns: dict[str, Connections] = {}
 

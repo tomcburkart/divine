@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from ravine_like.server.app import create_app
+from divine.server.app import create_app
 
 
 def test_two_clients_play():

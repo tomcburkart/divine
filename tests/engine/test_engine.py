@@ -1,7 +1,7 @@
 import pytest
 
-from ravine_like.agents import RandomAgent
-from ravine_like.engine import (
+from divine.agents import RandomAgent
+from divine.engine import (
     Fortify,
     Game,
     Gather,
@@ -14,7 +14,7 @@ from ravine_like.engine import (
     state_from_dict,
     state_to_dict,
 )
-from ravine_like.simulate import play_game
+from divine.simulate import play_game
 
 ROSTER = [("a", "Ann"), ("b", "Bo")]
 

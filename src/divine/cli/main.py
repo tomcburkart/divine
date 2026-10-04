@@ -57,11 +57,11 @@ def cmd_server(host: str, port: int) -> None:
 
     ip = _lan_ip() if host == "0.0.0.0" else host
     print(f"Open on this machine or on phones on the same network: http://{ip}:{port}")
-    uvicorn.run("ravine_like.server.app:app", host=host, port=port)
+    uvicorn.run("divine.server.app:app", host=host, port=port)
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="ravine-like")
+    parser = argparse.ArgumentParser(prog="divine")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("play")
     p.add_argument("--players", type=int, default=2)

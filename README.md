@@ -1,9 +1,10 @@
-# divine (`ravine-like`)
+# Divine
 
-An **original** cooperative survival game project. It is inspired only by the general design
-space of cooperative survival games (exploration, resource management, stochastic events,
-round-based play). It uses its own rules, terminology and assets and reproduces nothing
-from any existing game.
+A cooperative survival game for groups playing together in person, each on their own phone over
+the local network. Gods exiled from the Pantheon must survive on earth with only one perk each.
+The tone is comical, and the setting is a generic mythology drawing on Greek myth, with
+swappable scenarios planned. It is a non-commercial fan project inspired by cooperative
+stranded-survival board games, with its own setting, names and content.
 
 The core product is a pure-Python **game engine**; the web server, browser UI, CLI and AI
 agents are adapters around it.
@@ -24,14 +25,14 @@ uv run ruff check . && uv run mypy
 ## Run
 
 ```bash
-uv run ravine-like server            # local multiplayer server on 0.0.0.0:8000
-uv run ravine-like simulate --games 1000
-uv run ravine-like play              # terminal hot-seat
+uv run divine server            # local multiplayer server on 0.0.0.0:8000
+uv run divine simulate --games 1000
+uv run divine play              # terminal hot-seat
 ```
 
 ### Play from phones on the same network
 
-1. Run `uv run ravine-like server`; it prints a URL like `http://192.168.1.20:8000`.
+1. Run `uv run divine server`; it prints a URL like `http://192.168.1.20:8000`.
 2. Open it on each device (same Wi-Fi), enter a name; one player taps **Create game**.
 3. Others enter the 4-character room code and tap **Join**. Everyone taps **Ready**.
 
