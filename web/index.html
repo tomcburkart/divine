@@ -5,15 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Divine (prototype)</title>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; max-width: 32rem; }
-    button { font-size: 1rem; padding: .6rem 1rem; margin: .25rem; }
-    input { font-size: 1rem; padding: .5rem; }
-    pre { background: #eee; padding: .5rem; overflow: auto; max-height: 10rem; }
-    .err { color: #b00; }
+    body { font-family: system-ui, sans-serif; margin: 0 auto; padding: 1rem; max-width: 36rem; line-height: 1.35; }
+    h1 { margin: 0 0 .5rem; } h2, h3 { margin: .8rem 0 .4rem; }
+    button { font-size: 1rem; padding: .55rem .9rem; margin: .2rem; border-radius: .4rem; border: 1px solid #888; background: #f4f4f4; }
+    button.primary { background: #3b5bdb; color: #fff; border-color: #3b5bdb; }
+    button.danger { border-color: #c92a2a; color: #c92a2a; }
+    button.small { font-size: .8rem; padding: .2rem .5rem; }
+    input, select { font-size: 1rem; padding: .45rem; margin: .2rem; }
+    header { display: flex; justify-content: space-between; align-items: baseline; }
+    section { background: #f8f8fb; border-radius: .5rem; padding: .6rem .8rem; margin: .5rem 0; }
+    section.event small { display: block; color: #666; }
+    .room { color: #666; margin: 0; }
+    .err { color: #c92a2a; }
+    .faith { color: #e8590c; letter-spacing: .1em; }
+    .mortal, .off { color: #868e96; font-style: italic; }
+    .banner { padding: .6rem .8rem; border-radius: .5rem; margin: .5rem 0; font-weight: bold; }
+    .banner.won { background: #d3f9d8; } .banner.lost { background: #ffe3e3; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; }
+    .card { border: 1px solid #ccc; border-radius: .5rem; padding: .5rem; background: #fff; display: flex; flex-direction: column; }
+    .card small { color: #666; } .card p { margin: .3rem 0; font-size: .9rem; }
+    .card.relic { border-color: #ae3ec9; } .card.consumable { border-color: #2f9e44; } .card.hidden { background: #eee; }
+    .card .acts { margin-top: auto; } .card .acts button, .card .acts select { font-size: .85rem; padding: .25rem .5rem; }
+    .badge { font-size: .7rem; background: #ae3ec9; color: #fff; border-radius: .3rem; padding: 0 .3rem; font-weight: normal; }
+    .project li.done { color: #2f9e44; }
+    ul.gods { padding-left: 1.1rem; } ul.gods li { margin-bottom: .4rem; }
+    pre { background: #eee; padding: .5rem; overflow: auto; max-height: 12rem; white-space: pre-wrap; font-size: .85rem; }
   </style>
 </head>
 <body>
-  <h1>Prototype</h1>
+  <h1>Divine</h1>
   <div id="app"></div>
   <script type="module" src="/static/main.js"></script>
 </body>

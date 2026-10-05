@@ -2,94 +2,107 @@
 
 ```
 Engine (pure Python)  ←  Server (FastAPI/WebSocket)  ←  Browser client
-        ↑                         
-  CLI / simulation / AI agents
+   ↑            ↑
+scenarios/   CLI / simulation / AI agents
 ```
 
 ## Engine (`divine.engine`)
-No networking, HTTP, UI or database imports. Transition model: `GameState + Action + RNG → GameState`
-(`rules.step`). `GameState` and `Player` are frozen dataclasses, so a failed action can never
-mutate state. `Game` is a thin facade: `legal_actions(pid)`, `step(pid, action)`, `observe(pid)`,
-`Game.replay(...)`.
 
-- **Actions**: explicit dataclasses (`Gather`, `Fortify`, `Share`, `Rest`). Placeholders.
-- **Rules** (`rules.py`): `validate` → `apply_action` → `check_game_over` → `end_of_round`.
-- **RNG**: `GameRNG`, seeded; its state is stored in `GameState.rng_state`, so a game is fully
-  reproducible from `seed + action list` and a serialized state resumes exactly.
-- **Serialization**: `state_to_dict/state_from_dict`, `action_to_dict/action_from_dict` (JSON-safe).
-- **Observations**: `Observation(player_id, state)`; currently the full state, but frontends and
-  agents must use it so hidden information can be added later.
+No networking, HTTP, UI or database imports. Transition model:
+`rules.step(scenario, state, player_id, action) -> new_state`. All state (`GameState`,
+`Player`, `Card`, `Project`, …) is frozen dataclasses, so a failed action can never mutate
+state. `Game` is a thin facade: `legal_actions(pid)`, `step(pid, action)`, `observe(pid)`,
+`replay(...)`, `from_state(...)`.
+
+- **Day cycle** (`rules.py`). Night has no phase of its own: it resolves instantly and leaves
+  the game in `DAY`.
+  - **Night** (`_night`): built projects' nightly blessings, then one event from the event
+    deck. It runs at game start and after each `EndEvening`.
+  - **Day**: commit-then-reveal. Each non-mortal god submits `Sacrifice(n)` into
+    `Player.plan`. Other players see only a "locked in" flag, and a plan can't be changed.
+    When the last plan arrives, `_resolve_day` processes the plans in seat order:
+    1. Pay the faith. Reaching 0 turns the god mortal, and they draw nothing.
+    2. Draw `n` cards, plus any perk bonus.
+  - **Evening**: free-form, with no turn order. Any non-mortal god can `GiveCard`, `Consume`
+    (own hand, self only), `TakeLoot`, `Pledge`/`Unpledge` or `Apotheosis`. Only the leader
+    can `StartProject`, `AbandonProject` (returns pledges) or `EndEvening`. A project
+    completes on the pledge that meets its requirements, and that pledge consumes the
+    cards. `EndEvening` abandons an open project, discards the loot, then either wins (after
+    the last day) or runs the next night.
+  - `SetLeader` (leader only) is legal in any phase.
+- **Mortality.** `Player.mortal` is `faith == 0`. Turning mortal (`_fall`) moves the god's
+  hand to the public `loot` pile. If the god was the leader, leadership passes to the next
+  non-mortal seat. Mortals have no legal actions. The game is lost as soon as every god is
+  mortal.
+- **Cards and decks.** A `Card` is `(uid, def_id)`. Resource and event decks are finite and
+  shuffled with `GameRNG` at setup. When a deck is empty, its discard pile is shuffled in as
+  a new deck. The engine never deletes cards: they move between deck, hands, pledges, loot
+  and discard (tests check this).
+- **RNG.** `GameRNG`, seeded, with its state stored in `GameState.rng_state`. A game is
+  fully reproducible from `seed + action history`, and a serialized state resumes exactly.
+- **Views** (`views.py`). `Game.observe(pid)` returns `Observation(pid, view)`, where `view`
+  is a JSON-safe dict and the only game data that may leave the server. It hides:
+  - other players' private cards (only `{hidden, kind}` is shown)
+  - other players' plans (only `locked_in` is shown)
+  - the deck order, `seed` and `rng_state`, which are never included
+
+  The shared `log` is in every view, so log lines must never name a private card
+  (`rules.describe` gives only the kind for private cards).
+- **Serialization** (`serialization.py`). Full `state_to_dict`/`state_from_dict` for
+  saving/resuming. It includes hidden data, so it is never sent to clients.
+- **Player count.** `MAX_PLAYERS = 8` (`state.py`), checked by `new_game` and at room join.
+  Otherwise the rules never assume a player count.
+
+## Scenarios (`divine.scenarios`)
+
+Content is pure data built from the types in `engine/scenario.py`:
+- `CardDef`, `EventDef`, `ProjectDef` and `PerkDef`
+- `Settings`: days, start faith, max faith, relics per apotheosis, restored faith
+
+Effects are typed fields, not code:
+- events: `faith`, `draw`, `lose_cards`, `prevented_by`
+- projects: `nightly_faith`
+- perks: `extra_draw`, `event_shield`, `consume_bonus`
+
+New effect kinds need a field here plus handling in `rules.py`. `scenarios/placeholder.py`
+is the mechanical placeholder set, and `DEFAULT` points to it. `Game` takes the scenario
+explicitly, and the state records its `scenario_id`.
 
 ## Agents
-`PlayerAgent.act(observation, legal_actions) -> Action`; `RandomAgent` is included and
-`divine.simulate.play_game` runs agents with no server.
+
+`PlayerAgent.act(observation, legal_actions) -> Action`. `RandomAgent` is included, and
+`divine.simulate.play_game` runs agents round-robin with no server. (Balance simulation is
+not yet adapted to the new rules.)
 
 ## Server (`divine.server`)
-Server-authoritative. `rooms.py` holds in-memory `GameRoom`s (no persistence); `protocol.py`
-defines versioned JSON messages (`join_game`, `ready`, `player_action`, `leave_game` →
-`player_joined`, `player_left`, `game_started`, `game_state`, `error`); `app.py` only
-translates messages to engine calls and broadcasts per-player views. No rules live here.
-Players have no authentication; a random player id lets a browser rejoin its seat
-(seat selection on rejoin is planned, see below).
+
+Server-authoritative. `app.py` only translates messages to `GameRoom` calls and broadcasts
+each player their own `state_view`; no rules live there.
+
+- **Protocol** (`protocol.py`): versioned JSON messages, `"v": 2`.
+  - Client to server: `join_game {name, player_id?}`, `ready`, `player_action {action}`,
+    `leave_game`.
+  - Server to client: `player_joined`, `player_left`, `game_started`,
+    `game_state {view, legal_actions, seats}`, `error`.
+- **Rooms** (`rooms.py`): in memory, with no persistence. Room players are the seats, in
+  join order. The first to join is seat 0, and therefore the initial leader.
+- **Seats.** After the start no new seats can be added. A disconnected seat is free, and
+  `join_game` with a free seat's `player_id` takes it over. There is no auth; we rely on
+  players' good intent. The browser remembers its player id in `sessionStorage` for
+  automatic rejoin. `GET /api/rooms/{id}` lists seats with their `connected` flag so a
+  client can offer free ones.
+- **`GameRoom._maintain()`** runs after every change, issuing moves on behalf of absent
+  players through `Game.step` (recorded in the history, so replay still works):
+  - If the leader's seat is free, a random connected god becomes leader via `SetLeader`.
+  - Every disconnected god who still owes a day plan locks in `Sacrifice(0)`. This covers
+    both gods absent at dawn and gods who drop out mid-day.
 
 ## Frontend (`web/`)
-Framework-free TypeScript; renders state and the server-supplied legal actions.
 
-## Planned changes (from `game-design.md`)
-
-None of this is implemented yet.
-
-- **Phases.** Replace the sequential-turn loop with `NIGHT → DAY → EVENING` per day.
-  The three phases use different interaction models:
-  - `NIGHT` resolves automatically, with no player input: draw an event and apply its effect.
-  - `DAY` uses commit-then-reveal. Each active god submits a `Sacrifice(n)` plan, which is
-    stored in the state but hidden from the others; they only see a "locked in" flag. When the
-    last plan arrives, all plans resolve in one deterministic pass in seat order, drawing cards
-    from the shared RNG/deck, so that replay stays exact. Plans can't be changed once
-    submitted. The server submits `Sacrifice(0)` for a seat that is empty when the
-    day starts or that disconnects before locking in, and records it in the history like any
-    other action.
-  - `EVENING` is free-form. Any non-mortal player may act at any time, in any order:
-    `GiveCard`, `Consume(card, target)`, `Pledge`/`Unpledge`, `Apotheosis`. Leader-only
-    actions are `StartProject`, `AbandonProject` (returns pledged cards to their owners),
-    `EndEvening` and `SetLeader`.
-    A project's completion is checked after every pledge, and the pledged cards are consumed
-    at that point. `EndEvening` abandons an open project first, so no pledges survive
-    into the night. `TakeLoot` moves a card from the loot pile to a hand. The server already processes messages one at a time, so there are no races.
-  - The idea of "whose turn is it" goes away. `legal_actions(pid)` depends on the phase and the
-    player (and on whether they are the leader). The `(player_id, action)` history still fully
-    determines the game.
-- **Hidden information.** Cards carry a `visibility` (public/private) and a `type`.
-  `Game.observe(pid)` returns a redacted view: other players' private cards appear as
-  `{type, hidden}` only, their pending day plans as a flag only, and the deck order, `seed`
-  and `rng_state` are always stripped. **Today `state_to_dict` sends `seed` and `rng_state`
-  to every client.** A client could use them to simulate draws and events before choosing,
-  and could read hidden cards from the raw JSON. The server must send each player their own
-  observation, never the raw state.
-- **Decks.** The resource and event decks are finite shuffled tuples in `GameState`, shuffled
-  with `GameRNG`, each with a discard pile that is reshuffled into a new deck when the deck
-  runs out. They are never sent to clients. `GameState` also holds a public `loot` pile
-  (a mortal god's former hand) and at most one open project with its pledges.
-- **Leader.** `GameState.leader_id` belongs to the engine, because it gates legal actions.
-  Initially it is the first seat. If the leader disconnects, the server picks a random
-  connected player and applies it as a `SetLeader` action, so the change is recorded in the
-  history and replay stays exact.
-- **Faith and mortality.** Faith is both health and the gathering currency. A god at 0 faith
-  stays in the seat list with a `mortal` status and has no legal actions until restored. Their
-  hand moves to `loot` at that moment by an apotheosis, which costs
-  *n* relic cards. The game is lost when every god is mortal and won after the final day.
-- **Player count.** A single `MAX_PLAYERS = 8` constant, enforced at room join. Beyond that,
-  rules never assume a player count. Balance numbers that should scale (event damage,
-  project costs) are functions of the player count.
-- **Seats vs connections.** The game keeps a fixed list of seats from the start. A seat whose
-  connection drops becomes free. Anyone joining a started game sees the free seats and picks
-  one; we rely on players' good intent and use no auth. The `sessionStorage` player id stays
-  as a convenience for automatic reclaim.
-- **Scenarios as data.** Cards, events, names and flavour text live in a scenario package or
-  data files, separate from the mechanics, so a new mythology can be added by swapping content.
-  The engine refers to cards and events by id and by mechanical effect, never by flavour.
-  Event effects that depend on game state need a small, typed effect vocabulary in the engine
-  rather than arbitrary code in scenario files.
+Framework-free TypeScript (`src/main.ts`, compiled to committed `static/main.js`). It renders
+the server's view and offers only the server-supplied legal actions, grouped by context:
+sacrifice buttons, per-card actions, project, loot, apotheosis and leader controls. It also
+shows a seat picker when joining a game already under way.
 
 ## Hosting
 

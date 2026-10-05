@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import socket
 from collections import Counter
+from typing import Any
 
 from ..agents import RandomAgent
 from ..engine import Game, InvalidAction, action_to_dict
+from ..scenarios import DEFAULT
 from ..simulate import play_game
 
 
@@ -24,31 +26,43 @@ def cmd_simulate(games: int, players: int, seed: int) -> None:
     results: Counter[str] = Counter()
     for i in range(games):
         roster = [(f"p{n}", f"P{n}") for n in range(players)]
-        game = Game(roster, seed=seed + i)
+        game = Game(roster, DEFAULT, seed=seed + i)
         agents = {pid: RandomAgent(seed + i * 100 + n) for n, (pid, _) in enumerate(roster)}
         results[str(play_game(game, agents).state.status)] += 1
     print(dict(results))
 
 
+def _card(c: dict[str, Any]) -> str:
+    return f"?{c['kind']}" if c.get("hidden") else str(c["name"])
+
+
 def cmd_play(players: int, seed: int) -> None:
-    game = Game([(f"p{n}", f"P{n + 1}") for n in range(players)], seed=seed)
+    """Hot-seat: pick who acts, then what they do."""
+    game = Game([(f"p{n}", f"P{n + 1}") for n in range(players)], DEFAULT, seed=seed)
+    seen = 0
     while not game.is_over:
-        s = game.state
-        pid = s.current_player_id
-        assert pid is not None
-        me = s.player(pid)
-        assert me is not None
-        print(
-            f"\nRound {s.round} beacon {s.beacon}/{s.beacon_goal} | {me.name}: "
-            f"supplies={me.supplies} health={me.health}"
-        )
-        legal = game.legal_actions(pid)
-        for i, a in enumerate(legal):
-            print(f"  [{i}] {action_to_dict(a)}")
+        log = game.state.log
+        print("\n".join(log[seen:]))
+        seen = len(log)
+        actors = [p for p in game.state.players if game.legal_actions(p.id)]
+        v = game.observe(actors[0].id).view
+        print(f"\n== Day {v['day']}/{v['days']} {v['phase']} | leader {v['leader_id']}")
+        for p in v["players"]:
+            hand = ", ".join(_card(c) for c in p["hand"]) or "-"
+            print(f"  {p['name']} ({p['id']}): faith {p['faith']} | {hand}")
         try:
-            game.step(pid, legal[int(input("> "))])
+            if len(actors) > 1:
+                names = " ".join(f"[{i}] {p.name}" for i, p in enumerate(actors))
+                me = actors[int(input(f"Who acts? {names} > "))]
+            else:
+                me = actors[0]
+            legal = game.legal_actions(me.id)
+            for i, a in enumerate(legal):
+                print(f"  [{i}] {action_to_dict(a)}")
+            game.step(me.id, legal[int(input(f"{me.name} > "))])
         except (ValueError, IndexError, InvalidAction):
             print("invalid choice")
+    print("\n".join(game.state.log[seen:]))
     print(f"\nGame over: {game.state.status}")
 
 

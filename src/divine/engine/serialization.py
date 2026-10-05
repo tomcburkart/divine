@@ -1,4 +1,7 @@
-"""JSON-friendly (de)serialization of states and actions."""
+"""JSON-friendly (de)serialization of full states (for saving/resuming) and actions.
+
+A serialized state contains hidden information; send clients ``views.player_view`` instead.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +9,7 @@ from dataclasses import asdict
 from typing import Any
 
 from .actions import ACTION_TYPES, Action
-from .entities import Player
+from .entities import Card, Player, Pledge, Project
 from .state import GameState, Phase, Status
 
 
@@ -25,21 +28,26 @@ def action_from_dict(data: dict[str, Any]) -> Action:
 
 
 def state_to_dict(state: GameState) -> dict[str, Any]:
-    data = asdict(state)
-    data["rng_state"] = list(state.rng_state)
-    data["current_player_id"] = state.current_player_id  # derived; ignored on load
-    data["players"] = [asdict(p) for p in state.players]
-    for key in ("active_events", "pending_decisions", "log"):
-        data[key] = list(data[key])
-    return data
+    return asdict(state)
+
+
+def _cards(items: list[dict[str, Any]]) -> tuple[Card, ...]:
+    return tuple(Card(**c) for c in items)
 
 
 def state_from_dict(data: dict[str, Any]) -> GameState:
-    data = {k: v for k, v in data.items() if k != "current_player_id"}
-    data["rng_state"] = tuple(data["rng_state"])
-    data["players"] = tuple(Player(**p) for p in data["players"])
-    data["phase"] = Phase(data["phase"])
-    data["status"] = Status(data["status"])
-    for key in ("active_events", "pending_decisions", "log"):
-        data[key] = tuple(data[key])
-    return GameState(**data)
+    d = dict(data)
+    d["rng_state"] = tuple(d["rng_state"])
+    d["players"] = tuple(Player(**{**p, "hand": _cards(p["hand"])}) for p in d["players"])
+    d["phase"] = Phase(d["phase"])
+    d["status"] = Status(d["status"])
+    for key in ("deck", "discard", "loot"):
+        d[key] = _cards(d[key])
+    for key in ("event_deck", "event_discard", "completed_projects", "log"):
+        d[key] = tuple(d[key])
+    if d["project"] is not None:
+        pledges = tuple(
+            Pledge(pl["player_id"], Card(**pl["card"])) for pl in d["project"]["pledges"]
+        )
+        d["project"] = Project(d["project"]["def_id"], pledges)
+    return GameState(**d)

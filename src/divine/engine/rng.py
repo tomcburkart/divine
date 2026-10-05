@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 
 
 class GameRNG:
@@ -17,8 +18,10 @@ class GameRNG:
     def state(self) -> tuple[int, ...]:
         return tuple(self._random.getstate()[1])
 
-    def randint(self, low: int, high: int) -> int:
-        return self._random.randint(low, high)
+    def randrange(self, stop: int) -> int:
+        return self._random.randrange(stop)
 
-    def choice[T](self, items: list[T]) -> T:
-        return self._random.choice(items)
+    def shuffled[T](self, items: Sequence[T]) -> list[T]:
+        out = list(items)
+        self._random.shuffle(out)
+        return out

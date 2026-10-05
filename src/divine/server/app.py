@@ -94,10 +94,7 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
                         room, protocol.message(protocol.PLAYER_JOINED, players=room.lobby_view())
                     )
                     if room.started:
-                        await c.send(
-                            player_id,
-                            protocol.message(protocol.GAME_STATE, **room.state_view(player_id)),
-                        )
+                        await c.broadcast_state(room)
                 elif kind == protocol.READY:
                     try:
                         started = room.set_ready(player_id)
@@ -135,6 +132,8 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
                         protocol.PLAYER_LEFT, player_id=player_id, players=room.lobby_view()
                     ),
                 )
+                if room.started:  # the seat is now free, and absent gods may have auto-acted
+                    await c.broadcast_state(room)
 
     @app.get("/")
     def index() -> FileResponse:

@@ -40,6 +40,6 @@ No database, accounts or cloud are needed; rooms live in memory.
 
 ## Status
 
-Milestone 1: skeletal vertical slice (engine → FastAPI/WebSocket → minimal browser client).
-Mechanics are placeholders. See `docs/architecture.md` and `docs/game-design.md`.
-The web client source is in `web/` (compiled output is committed).
+Milestone 2: the full night → day → evening cycle is playable end to end on phones, with
+mechanical placeholder cards, events, projects and perks. See `docs/game-design.md` and
+`docs/architecture.md`. The web client source is in `web/` (compiled output is committed).

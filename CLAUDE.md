@@ -16,9 +16,9 @@ restored with relics. Python package `divine`. Non-commercial fan project.
 
 `docs/architecture.md` ("Planned changes") says how they map onto the engine.
 
-Current code is the Milestone 1 vertical slice (engine → FastAPI/WebSocket → minimal browser
-client). **Its mechanics are placeholders** (`Gather`/`Fortify`/`Share`/`Rest`, sequential
-turns, a "beacon" track standing in for favour) and are due to be replaced wholesale.
+The full day cycle is implemented and playable on phones. **Content is mechanical
+placeholders** (`src/divine/scenarios/placeholder.py`: "Resource A", "Consumable +3", …).
+The real comical content comes later and only touches scenario data.
 
 ## Commands
 
@@ -29,41 +29,46 @@ uv run pytest tests/engine -k replay      # single test
 uv run ruff check . && uv run mypy        # lint + strict type check (mypy covers src/ only)
 uv run divine server                      # LAN server on 0.0.0.0:8000, prints phone URL
 uv run divine play --players 2            # terminal hot-seat
-uv run divine simulate --games 1000 --players 2   # RandomAgent win/loss counts
+uv run divine simulate --games 1000 --players 4   # RandomAgent outcomes (not balance-tuned)
 cd web && npm install && npm run build    # recompile web/src/main.ts -> web/static/main.js
 ```
 
-Run pytest, ruff and mypy before considering a change done. After rule changes, run
-`simulate` as a sanity check on balance.
+Run pytest, ruff and mypy before considering a change done. For UI changes, also run the
+server and click through a game on a phone-sized browser window.
 
 ## Architecture (dependency direction is strict)
 
 ```
 engine/  ← server/ (FastAPI)  ← web/ (TS browser client)
-   ↑
+   ↑   ↑
+   │  scenarios/ (content data; imports engine/scenario.py types only)
 cli/, simulate.py, agents/
 ```
 
+`docs/architecture.md` describes each module in detail; the essentials:
+
 - **`engine/` is pure Python.** No networking, HTTP, UI, DB or global `random` imports. All game
   rules live here and only here.
-- **Transition model**: `rules.step(state, player_id, action) -> new_state`, which runs
-  `validate → apply_action → check_game_over → end_of_round (when everyone has acted) →
-  check_game_over`. `Game` (`engine/game.py`) is a thin facade over this: `legal_actions`,
-  `step`, `observe`, `replay`, `from_state`.
-- **Immutability**: `GameState`, `Player` and all `Action`s are frozen dataclasses. Update via
-  `dataclasses.replace` (see `rules._update`). An invalid action raises `InvalidAction` and the
+- **Transition model**: `rules.step(scenario, state, player_id, action) -> new_state`
+  (`validate → apply_action`; day resolution and night happen inside `apply_action` when
+  the last plan arrives / the leader ends the evening). `Game(players, scenario, seed)` is a
+  thin facade: `legal_actions`, `step`, `observe`, `replay`, `from_state`.
+- **Immutability**: all state types are frozen dataclasses. Update via
+  `dataclasses.replace` (see `rules._put`, `rules._give`). An invalid action raises `InvalidAction` and the
   state object is left untouched — tests assert identity (`g.state is before`).
 - **Determinism**: randomness only through `GameRNG`; its state is stored in
   `GameState.rng_state` and rebuilt each `step`. A game must be exactly reproducible from
   `seed + action history`, and a serialized state must resume identically. Never call
   `random` directly in the engine; never iterate over sets/unordered data when it affects
   outcomes.
-- **Turn order** is derived, not stored: `GameState.current_player_id` = first living player in
-  seat order with `acted == False`. `end_of_round` resets `acted`.
-- **Observations**: frontends and agents must read state via `Game.observe(pid)`, not
-  `game.state`. Today it returns the full state, including `seed`/`rng_state`. Once private
-  cards exist it must redact other players' private cards, uncommitted plans, the deck order
-  and the RNG state.
+- **No turn order.** Day: every non-mortal god owes one `Sacrifice` (`state.awaiting_plan`).
+  Evening: anyone acts in any order; the leader ends it. `legal_actions(pid)` encodes all of
+  this, and `validate` just checks membership.
+- **Hidden information**: only `Game.observe(pid)` / `views.player_view` may reach clients.
+  It hides other players' private cards and plans, and the deck order, seed and RNG state.
+  **The shared log goes to everyone, so never name a private card in a log line**: use
+  `rules.describe`.
+- **Cards are conserved**: they only move between deck, hands, pledges, loot and discard.
 - **Agents** implement `PlayerAgent.act(observation, legal_actions) -> Action`
   (`agents/__init__.py`); `simulate.play_game` runs them with no server.
 
@@ -72,11 +77,14 @@ cli/, simulate.py, agents/
 - `app.py` only translates WebSocket JSON to `GameRoom` calls and broadcasts per-player views.
   **No rules in the server.**
 - `rooms.py`: in-memory `RoomManager`/`GameRoom` (lost on restart, never garbage-collected).
-  4-hex-char room codes. No auth: the server issues a random player id, the browser keeps it in
-  `sessionStorage` and sends it on reconnect to reclaim its seat.
-- `protocol.py`: versioned messages (`"v": 1`). Client→server: `join_game`, `ready`,
+  4-hex-char room codes, max 8 seats. No auth: a disconnected seat is free and anyone can take
+  it by sending its `player_id`. `GameRoom._maintain()` runs after every change and acts for
+  absent players through `Game.step` (so it is in the history): it hands leadership away from
+  a free seat and locks in `Sacrifice(0)` for absent gods.
+- `protocol.py`: versioned messages (`"v": 2`). Client→server: `join_game`, `ready`,
   `player_action`, `leave_game`. Server→client: `player_joined`, `player_left`,
-  `game_started`, `game_state` (`{state, legal_actions}`), `error`.
+  `game_started`, `game_state` (`{view, legal_actions, seats}`), `error`. If you change a
+  message shape, bump the version in both `protocol.py` and `web/src/main.ts`.
 - The client renders whatever `legal_actions` the server sends; it never decides legality.
 
 ### Web client (`web/`)
@@ -92,12 +100,15 @@ cli/, simulate.py, agents/
 1. New action: frozen dataclass in `engine/actions.py`, add it to `ACTION_TYPES`, export from
    `engine/__init__.py`.
 2. Legality in `rules.legal_actions` (`validate` relies on it); effect in `rules.apply_action`.
-3. New state fields: add to `GameState`/`Player`; if they are tuples/enums/nested dataclasses,
-   update `state_to_dict`/`state_from_dict` in `engine/serialization.py` so the round-trip test
-   still passes.
-4. Random effects draw from the passed-in `rng`, never a fresh one.
-5. Update `web/src/main.ts` if it needs to display the new state, rebuild.
-6. Add engine tests (`tests/engine/`); the determinism/replay test must keep passing.
+3. New state fields: add to `GameState`/`Player`/entities, update `state_from_dict` in
+   `engine/serialization.py` so the round-trip test still passes, and decide in
+   `engine/views.py` what each player may see.
+4. New content effect (event/project/perk): add a typed field in `engine/scenario.py`, handle
+   it in `rules.py`, use it in `scenarios/placeholder.py`.
+5. Random effects draw from the passed-in `rng`, never a fresh one.
+6. Update `web/src/main.ts` if it needs to display the new state, then rebuild.
+7. Add engine tests (`tests/engine/`). The tests' `make()` helper gives players 3 faith, no
+   perk and empty hands. Pin `event_deck` when a test crosses a night.
 
 ## Conventions
 

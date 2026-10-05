@@ -7,12 +7,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..engine import (
+    MAX_PLAYERS,
     Game,
     InvalidAction,
+    Sacrifice,
+    Scenario,
+    SetLeader,
     action_from_dict,
     action_to_dict,
-    state_to_dict,
 )
+from ..scenarios import DEFAULT
 
 
 class RoomError(Exception):
@@ -30,32 +34,38 @@ class LobbyPlayer:
 @dataclass
 class GameRoom:
     room_id: str
-    players: dict[str, LobbyPlayer] = field(default_factory=dict)
+    players: dict[str, LobbyPlayer] = field(default_factory=dict)  # seats, in join order
     game: Game | None = None
     seed: int | None = None
+    scenario: Scenario = DEFAULT
 
     @property
     def started(self) -> bool:
         return self.game is not None
 
     def join(self, name: str, player_id: str | None = None) -> LobbyPlayer:
-        """Join (or rejoin with a previously issued player id)."""
+        """Join the lobby, or take a free seat (by its player id) in a started game."""
         if player_id and player_id in self.players:
             if self.players[player_id].connected:
-                raise RoomError("player already connected")
+                raise RoomError("that seat is taken")
             self.players[player_id].connected = True
+            self._maintain()
             return self.players[player_id]
         if self.started:
-            raise RoomError("game already started")
+            raise RoomError("game already started; pick a free seat")
+        if len(self.players) >= MAX_PLAYERS:
+            raise RoomError(f"room is full ({MAX_PLAYERS} players)")
         name = name.strip()[:24] or "Player"
         player = LobbyPlayer(id=secrets.token_hex(4), name=name)
         self.players[player.id] = player
         return player
 
     def disconnect(self, player_id: str) -> None:
+        """Before the start a player just leaves; afterwards their seat becomes free."""
         if player_id in self.players:
             if self.started:
                 self.players[player_id].connected = False
+                self._maintain()
             else:
                 del self.players[player_id]
 
@@ -67,8 +77,10 @@ class GameRoom:
         if not self.started and all(p.ready for p in self.players.values()):
             self.game = Game(
                 [(p.id, p.name) for p in self.players.values()],
+                self.scenario,
                 seed=self.seed if self.seed is not None else 0,
             )
+            self._maintain()
             return True
         return False
 
@@ -79,6 +91,29 @@ class GameRoom:
             self.game.step(player_id, action_from_dict(raw_action))
         except (InvalidAction, ValueError) as exc:
             raise RoomError(str(exc)) from exc
+        self._maintain()
+
+    def _maintain(self) -> None:
+        """Keep the game moving despite absent players. Runs after every change.
+
+        The automatic moves go through ``Game.step`` like any other, so they are recorded in
+        the history and the game still replays exactly.
+        """
+        game = self.game
+        if game is None or game.is_over:
+            return
+        leader = game.state.leader_id
+        if not self.players[leader].connected:
+            heirs = [
+                p.id
+                for p in game.state.players
+                if p.id != leader and not p.mortal and self.players[p.id].connected
+            ]
+            if heirs:
+                game.step(leader, SetLeader(secrets.choice(heirs)))
+        # Re-check after every step: the last plan resolves the day and ends the loop.
+        while absent := [p for p in game.state.awaiting_plan if not self.players[p].connected]:
+            game.step(absent[0], Sacrifice(0))
 
     def lobby_view(self) -> list[dict[str, Any]]:
         return [
@@ -87,11 +122,12 @@ class GameRoom:
         ]
 
     def state_view(self, player_id: str) -> dict[str, Any]:
+        """Everything one player may see: never the raw game state."""
         assert self.game is not None
-        obs = self.game.observe(player_id)
         return {
-            "state": state_to_dict(obs.state),
+            "view": self.game.observe(player_id).view,
             "legal_actions": [action_to_dict(a) for a in self.game.legal_actions(player_id)],
+            "seats": self.lobby_view(),
         }
 
 

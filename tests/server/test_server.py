@@ -1,6 +1,80 @@
-from fastapi.testclient import TestClient
+from typing import Any
 
+import pytest
+from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
+
+from divine.engine import MAX_PLAYERS, Phase
 from divine.server.app import create_app
+from divine.server.rooms import GameRoom, RoomError
+
+
+def started_room() -> tuple[GameRoom, str, str]:
+    room = GameRoom("ROOM", seed=1)
+    a, b = room.join("Ann").id, room.join("Bo").id
+    room.set_ready(a)
+    assert room.set_ready(b)
+    return room, a, b
+
+
+def test_room_is_capped():
+    room = GameRoom("ROOM")
+    for i in range(MAX_PLAYERS):
+        room.join(f"P{i}")
+    with pytest.raises(RoomError):
+        room.join("one too many")
+
+
+def test_free_seats_can_be_reclaimed():
+    room, a, b = started_room()
+    with pytest.raises(RoomError):
+        room.join("Late")  # no new seats after the start
+    with pytest.raises(RoomError):
+        room.join("Imposter", b)  # seat is occupied
+    room.disconnect(b)
+    assert room.join("Anyone", b).id == b
+    assert room.players[b].connected
+
+
+def test_absent_god_locks_in_zero():
+    room, a, b = started_room()
+    assert room.game is not None
+    room.disconnect(b)
+    p = room.game.state.player(b)
+    assert p is not None and p.plan == 0
+    room.act(a, {"type": "Sacrifice", "amount": 1})
+    assert room.game.state.phase is Phase.EVENING
+
+
+def test_god_absent_at_dawn_locks_in_zero():
+    room, a, b = started_room()
+    assert room.game is not None
+    room.act(a, {"type": "Sacrifice", "amount": 0})
+    room.act(b, {"type": "Sacrifice", "amount": 0})
+    room.disconnect(b)  # during the evening: nothing to do yet
+    room.act(a, {"type": "EndEvening"})
+    assert room.game.state.phase is Phase.DAY
+    assert room.game.state.awaiting_plan == (a,)
+
+
+def test_leader_who_leaves_hands_over():
+    room, a, b = started_room()
+    assert room.game is not None and room.game.state.leader_id == a
+    room.disconnect(a)
+    assert room.game.state.leader_id == b
+    assert room.game.history[-1][0] == a  # recorded as a normal action, so replay works
+
+
+def recv_until(ws: WebSocketTestSession, kind: str) -> dict[str, Any]:
+    msg = ws.receive_json()
+    while msg["type"] != kind:
+        msg = ws.receive_json()
+    return msg
+
+
+def join(ws: WebSocketTestSession, name: str, player_id: str | None = None) -> str:
+    ws.send_json({"type": "join_game", "name": name, "player_id": player_id})
+    return str(recv_until(ws, "player_joined")["you"])
 
 
 def test_two_clients_play():
@@ -10,33 +84,43 @@ def test_two_clients_play():
         client.websocket_connect(f"/ws/{room}") as a,
         client.websocket_connect(f"/ws/{room}") as b,
     ):
-        a.send_json({"type": "join_game", "name": "Ann"})
-        ida = a.receive_json()["you"]
-        a.receive_json()
-        b.send_json({"type": "join_game", "name": "Bo"})
-        idb = b.receive_json()["you"]
-        b.receive_json()
-        a.receive_json()  # broadcast of b joining
+        ida = join(a, "Ann")
+        join(b, "Bo")
         a.send_json({"type": "ready"})
-        a.receive_json()
-        b.receive_json()
         b.send_json({"type": "ready"})
-        # drain until game_state
         for ws in (a, b):
-            msg = ws.receive_json()
-            while msg["type"] != "game_state":
-                msg = ws.receive_json()
-        a.send_json({"type": "player_action", "action": {"type": "Rest"}})
+            msg = recv_until(ws, "game_state")
+        assert {"type": "Sacrifice", "amount": 0} in msg["legal_actions"]
+        a.send_json({"type": "player_action", "action": {"type": "Sacrifice", "amount": 1}})
         for ws in (a, b):
-            msg = ws.receive_json()
-            assert msg["type"] == "game_state"
-            assert msg["state"]["players"][0]["id"] == ida
-            assert msg["state"]["current_player_id"] == idb
+            msg = recv_until(ws, "game_state")
+        seen_a = msg["view"]["players"][0]
+        assert seen_a["id"] == ida and seen_a["locked_in"] and seen_a["plan"] is None
+        assert "seed" not in msg["view"] and "rng_state" not in msg["view"]
+
+
+def test_rejoin_takes_a_free_seat():
+    client = TestClient(create_app())
+    room = client.post("/api/rooms").json()["room_id"]
+    with client.websocket_connect(f"/ws/{room}") as a:
+        join(a, "Ann")
+        with client.websocket_connect(f"/ws/{room}") as b:
+            idb = join(b, "Bo")
+            a.send_json({"type": "ready"})
+            b.send_json({"type": "ready"})
+            recv_until(b, "game_state")
+        info = client.get(f"/api/rooms/{room}").json()
+        assert info["started"] and {"id": idb, "connected": False}.items() <= next(
+            p for p in info["players"] if p["id"] == idb
+        ).items()
+        with client.websocket_connect(f"/ws/{room}") as c:
+            assert join(c, "Cy", idb) == idb
+            assert recv_until(c, "game_state")["view"]["you"] == idb
 
 
 def test_invalid_action_error():
     client = TestClient(create_app())
     room = client.post("/api/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room}") as a:
-        a.send_json({"type": "player_action", "action": {"type": "Rest"}})
+        a.send_json({"type": "player_action", "action": {"type": "EndEvening"}})
         assert a.receive_json()["type"] == "error"

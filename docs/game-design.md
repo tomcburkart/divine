@@ -125,8 +125,9 @@ players. Raising the limit later is mostly UI and balance work:
 - Tuning numbers and content, to fill in later: number of days, relics per apotheosis,
   perks, project blueprints and their effects, the card mix.
 
-## Current code vs this design
+## Implementation status
 
-The engine still runs the Milestone 1 placeholder (`Gather`/`Fortify`/`Share`/`Rest`,
-sequential turns, a "beacon" track). It will be replaced by the structure above;
-see `architecture.md` for the planned engine changes.
+The full day cycle is implemented with **mechanical placeholder content**
+(`src/divine/scenarios/placeholder.py`): "Resource A/B/C", "Relic", "Consumable +1/+3",
+five events, three projects (Shelter, Palisade, Shrine) and three perks. The creative content
+replaces these later; see `architecture.md` for how scenarios plug in.

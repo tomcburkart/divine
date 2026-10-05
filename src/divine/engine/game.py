@@ -3,39 +3,36 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from . import rules
 from .actions import Action
-from .entities import Player
-from .rng import GameRNG
+from .scenario import Scenario
 from .state import GameState, Status
+from .views import player_view
 
 
 @dataclass(frozen=True)
 class Observation:
-    """What one player is allowed to see. Currently equal to the full state."""
+    """What one player is allowed to see, as a JSON-safe dict (see ``views.player_view``)."""
 
     player_id: str
-    state: GameState
+    view: dict[str, Any]
 
 
 class Game:
-    def __init__(self, players: list[tuple[str, str]], seed: int = 0) -> None:
+    def __init__(self, players: list[tuple[str, str]], scenario: Scenario, seed: int = 0) -> None:
         """``players`` is a list of ``(player_id, display_name)`` in seat order."""
-        if not players:
-            raise ValueError("a game needs at least one player")
-        if len({pid for pid, _ in players}) != len(players):
-            raise ValueError("duplicate player ids")
-        self.state = GameState(
-            seed=seed,
-            rng_state=GameRNG(seed).state,
-            players=tuple(Player(id=pid, name=name) for pid, name in players),
-        )
+        self.scenario = scenario
+        self.state = rules.new_game(scenario, players, seed)
         self.history: list[tuple[str, Action]] = []
 
     @classmethod
-    def from_state(cls, state: GameState) -> Game:
+    def from_state(cls, state: GameState, scenario: Scenario) -> Game:
+        if state.scenario_id != scenario.id:
+            raise ValueError(f"state is for scenario {state.scenario_id!r}, not {scenario.id!r}")
         game = cls.__new__(cls)
+        game.scenario = scenario
         game.state = state
         game.history = []
         return game
@@ -45,22 +42,26 @@ class Game:
         return self.state.status is not Status.IN_PROGRESS
 
     def legal_actions(self, player_id: str) -> list[Action]:
-        return rules.legal_actions(self.state, player_id)
+        return rules.legal_actions(self.scenario, self.state, player_id)
 
     def observe(self, player_id: str) -> Observation:
-        return Observation(player_id, self.state)
+        return Observation(player_id, player_view(self.scenario, self.state, player_id))
 
     def step(self, player_id: str, action: Action) -> GameState:
         """Apply an action. Raises ``InvalidAction`` and leaves state untouched if illegal."""
-        self.state = rules.step(self.state, player_id, action)
+        self.state = rules.step(self.scenario, self.state, player_id, action)
         self.history.append((player_id, action))
         return self.state
 
     @classmethod
     def replay(
-        cls, players: list[tuple[str, str]], seed: int, actions: list[tuple[str, Action]]
+        cls,
+        players: list[tuple[str, str]],
+        scenario: Scenario,
+        seed: int,
+        actions: list[tuple[str, Action]],
     ) -> Game:
-        game = cls(players, seed)
+        game = cls(players, scenario, seed)
         for pid, action in actions:
             game.step(pid, action)
         return game

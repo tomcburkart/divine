@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 
-from .entities import Player
+from .entities import Card, Player, Project
+
+MAX_PLAYERS = 8
 
 
 class Phase(StrEnum):
-    PLAYER_TURNS = "player_turns"
+    """Night has no phase of its own: it resolves instantly and leaves the game in DAY."""
+
+    DAY = "day"
+    EVENING = "evening"
     GAME_OVER = "game_over"
 
 
@@ -23,23 +28,28 @@ class Status(StrEnum):
 class GameState:
     seed: int
     rng_state: tuple[int, ...]
-    players: tuple[Player, ...]
-    round: int = 1
-    phase: Phase = Phase.PLAYER_TURNS
+    scenario_id: str
+    players: tuple[Player, ...]  # seat order; seats never change after the game starts
+    leader_id: str
+    day: int = 1
+    phase: Phase = Phase.DAY
     status: Status = Status.IN_PROGRESS
-    beacon: int = 0  # shared progress toward the win condition
-    beacon_goal: int = 4
-    max_rounds: int = 12
-    active_events: tuple[str, ...] = ()
-    pending_decisions: tuple[str, ...] = ()
-    log: tuple[str, ...] = field(default=())
+    deck: tuple[Card, ...] = ()
+    discard: tuple[Card, ...] = ()
+    event_deck: tuple[str, ...] = ()
+    event_discard: tuple[str, ...] = ()
+    loot: tuple[Card, ...] = ()  # former hands of gods who turned mortal; public
+    project: Project | None = None
+    completed_projects: tuple[str, ...] = ()
+    last_event: str | None = None
+    log: tuple[str, ...] = ()  # shared by all players: never name a private card here
 
     def player(self, player_id: str) -> Player | None:
         return next((p for p in self.players if p.id == player_id), None)
 
     @property
-    def current_player_id(self) -> str | None:
-        """Players act in seat order; the first living player who has not yet acted is up."""
-        if self.phase is not Phase.PLAYER_TURNS:
-            return None
-        return next((p.id for p in self.players if p.alive and not p.acted), None)
+    def awaiting_plan(self) -> tuple[str, ...]:
+        """Gods who still have to lock in their sacrifice today."""
+        if self.phase is not Phase.DAY:
+            return ()
+        return tuple(p.id for p in self.players if not p.mortal and p.plan is None)
