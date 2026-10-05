@@ -1,0 +1,176 @@
+# Mechanical placeholder content: names describe the mechanic. Used by the tests, and handy
+# for checking rules without flavour getting in the way. Ids are explicit because tests use them.
+
+[scenario]
+id = "placeholder"
+name = "Placeholder"
+tagline = "Mechanics only, no flavour."
+victory = "You survived."
+defeat = "Everyone turned mortal."
+
+[settings]
+days = 8
+start_faith = 3
+max_faith = 6
+relics_per_apotheosis = 3
+restored_faith = 3
+
+[categories]
+weather = { name = "Weather" }
+mortals = { name = "Mortals" }
+wildlife = { name = "Wildlife" }
+divine = { name = "Divine" }
+resource = { name = "Resource" }
+
+[[resources]]
+id = "res_a"
+name = "Resource A"
+copies = 10
+
+[[resources]]
+id = "res_b"
+name = "Resource B"
+copies = 8
+
+[[resources]]
+id = "res_c"
+name = "Resource C"
+copies = 6
+private = true
+
+[[relics]]
+id = "relic"
+name = "Relic"
+copies = 6
+
+[[consumables]]
+id = "food_1"
+name = "Consumable +1"
+faith = 1
+copies = 12
+
+[[consumables]]
+id = "food_2"
+name = "Consumable +2"
+faith = 2
+copies = 8
+
+[[consumables]]
+id = "food_3"
+name = "Consumable +3"
+faith = 3
+copies = 5
+private = true
+
+[[perks]]
+id = "extra_draw"
+name = "Perk: extra draw"
+extra_draw = 1
+
+[[perks]]
+id = "shield"
+name = "Perk: event shield"
+event_shield = 1
+
+[[perks]]
+id = "glutton"
+name = "Perk: consume bonus"
+consume_bonus = 1
+
+[[perks]]
+id = "exactly_one"
+name = "Perk: extra draw with exactly 1"
+extra_draw = 1
+extra_draw_max = 1
+
+[[projects]]
+id = "shelter"
+name = "Shelter"
+cost = { res_a = 3, res_b = 2 }
+protects = ["weather"]
+
+[[projects]]
+id = "palisade"
+name = "Palisade"
+cost = { res_b = 2, res_c = 1 }
+protects = ["mortals"]
+
+[[projects]]
+id = "shrine"
+name = "Shrine"
+cost = { res_a = 2, res_c = 2 }
+nightly_faith = 1
+
+[[projects]]
+id = "tent"
+name = "Tent"
+cost = { res_a = 1, res_b = 1 }
+protects = ["any"]
+single_use = true
+
+[[projects]]
+id = "bridge"
+name = "Bridge"
+cost = { res_a = 1, res_c = 1 }
+gather_bonus = 1
+single_use = true
+
+[[events]]
+id = "calm"
+name = "Calm night"
+category = "weather"
+copies = 3
+
+[[events]]
+id = "storm"
+name = "Storm"
+category = "weather"
+copies = 2
+faith = -1
+
+[[events]]
+id = "curse"
+name = "Curse"
+category = "divine"
+faith = -1
+
+[[events]]
+id = "thieves"
+name = "Thieves"
+category = "mortals"
+copies = 2
+lose_cards = 1
+
+[[events]]
+id = "windfall"
+name = "Windfall"
+category = "resource"
+copies = 2
+draw = 1
+
+[[events]]
+id = "blessing"
+name = "Blessing"
+category = "divine"
+copies = 3
+faith = 1
+
+[[events]]
+id = "feast"
+name = "Feast"
+category = "mortals"
+faith = 2
+
+[[events]]
+id = "boar"
+name = "Boar"
+category = "wildlife"
+target = "random"
+faith = -2
+
+[[events]]
+id = "pity"
+name = "Pity"
+category = "divine"
+target = "weakest"
+draw = 2

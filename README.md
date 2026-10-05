@@ -41,5 +41,6 @@ No database, accounts or cloud are needed; rooms live in memory.
 ## Status
 
 Milestone 2: the full night → day → evening cycle is playable end to end on phones, with
-mechanical placeholder cards, events, projects and perks. See `docs/game-design.md` and
+the default "The Exile" theme (`src/divine/scenarios/exile.toml`); run another theme with
+`uv run divine --scenario path/to/theme.toml server`. See `docs/game-design.md` and
 `docs/architecture.md`. The web client source is in `web/` (compiled output is committed).

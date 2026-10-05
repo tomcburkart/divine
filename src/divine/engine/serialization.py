@@ -9,7 +9,7 @@ from dataclasses import asdict
 from typing import Any
 
 from .actions import ACTION_TYPES, Action
-from .entities import Card, Player, Pledge, Project
+from .entities import Card, Gathering, Player, Pledge, Project
 from .state import GameState, Phase, Status
 
 
@@ -43,8 +43,13 @@ def state_from_dict(data: dict[str, Any]) -> GameState:
     d["status"] = Status(d["status"])
     for key in ("deck", "discard", "loot"):
         d[key] = _cards(d[key])
-    for key in ("event_deck", "event_discard", "completed_projects", "log"):
+    for key in (
+        "characters", "event_deck", "event_discard", "completed_projects", "night_report", "log"
+    ):
         d[key] = tuple(d[key])
+    d["gatherings"] = tuple(
+        Gathering(**{**g, "found": _cards(g["found"])}) for g in d["gatherings"]
+    )
     if d["project"] is not None:
         pledges = tuple(
             Pledge(pl["player_id"], Card(**pl["card"])) for pl in d["project"]["pledges"]

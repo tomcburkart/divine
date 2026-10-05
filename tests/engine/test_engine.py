@@ -8,8 +8,12 @@ from divine.agents import RandomAgent
 from divine.engine import (
     AbandonProject,
     Apotheosis,
+    Begin,
+    ChooseCharacter,
     Consume,
     EndEvening,
+    EndGame,
+    EndNight,
     Game,
     GiveCard,
     InvalidAction,
@@ -35,7 +39,8 @@ TOTAL_CARDS = sum(c.copies for c in S.cards)
 
 
 def make(roster: list[tuple[str, str]] = ROSTER, **changes: Any) -> Game:
-    """A game whose players start with 3 faith, no perk and an empty hand (unless overridden)."""
+    """A game in the day phase whose players have 3 faith, no perk and an empty hand."""
+    changes.setdefault("phase", Phase.DAY)
     g = Game(roster, S, seed=1)
     players = tuple(replace(p, faith=3, perk=None, hand=()) for p in g.state.players)
     g.state = replace(g.state, players=players, log=(), **changes)
@@ -72,9 +77,9 @@ def all_cards(g: Game) -> list[Card]:
 def test_new_game_setup():
     g = Game(ROSTER, S, seed=1)
     s = g.state
-    assert (s.day, s.phase, s.leader_id) == (1, Phase.DAY, "a")
-    assert s.last_event is not None  # the first night has already happened
-    assert all(p.perk is not None for p in s.players)
+    assert (s.day, s.phase, s.leader_id) == (1, Phase.CHOOSE, "a")
+    assert sorted(s.characters) == sorted(p.id for p in S.perks)  # one card per perk
+    assert s.last_event is None and all(p.perk is None for p in s.players)
     assert len(all_cards(g)) == TOTAL_CARDS
     with pytest.raises(ValueError):
         Game([(str(i), str(i)) for i in range(9)], S)
@@ -140,9 +145,9 @@ def test_evening_give_and_consume_capped():
 def test_project_completes_and_consumes_pledges():
     g = make(phase=Phase.EVENING)
     set_player(g, "a", hand=cards("res_a", "res_a", "res_a"))
-    set_player(g, "b", hand=cards("res_b", "res_b", "junk", start=200))
+    set_player(g, "b", hand=cards("res_b", "res_b", "relic", start=200))
     g.step("a", StartProject("shelter"))
-    assert Pledge(202) not in g.legal_actions("b")  # junk provides nothing
+    assert Pledge(202) not in g.legal_actions("b")  # relics are not building material
     for uid in (100, 101, 102):
         g.step("a", Pledge(uid))
     assert Pledge(203) not in g.legal_actions("a")  # A is fully pledged
@@ -168,7 +173,41 @@ def test_unpledge_abandon_and_end_evening_return_pledges():
     g.step("a", EndEvening())
     assert len(hand(g, "a")) == 2 and g.state.project is None
     assert g.state.loot == () and Card(300, "res_c") in g.state.discard
-    assert (g.state.day, g.state.phase) == (2, Phase.DAY)
+    assert (g.state.day, g.state.phase) == (2, Phase.NIGHT)
+
+
+def test_night_waits_for_the_leader():
+    g = make(phase=Phase.NIGHT)
+    assert g.legal_actions("b") == [] and EndNight() in g.legal_actions("a")
+    g.step("a", EndNight())
+    assert g.state.phase is Phase.DAY and Sacrifice(0) in g.legal_actions("b")
+
+
+def test_leader_can_end_the_game():
+    g = make()
+    with pytest.raises(InvalidAction):
+        g.step("b", EndGame())
+    g.step("a", EndGame())
+    assert g.state.status is Status.ENDED and g.legal_actions("a") == []
+
+
+def test_helpful_night_is_capped():
+    g = make(phase=Phase.EVENING, event_deck=("feast",))
+    set_player(g, "a", faith=S.settings.max_faith - 1)
+    g.step("a", EndEvening())
+    assert faith(g, "a") == S.settings.max_faith and faith(g, "b") == 5
+
+
+def test_gathering_results_are_revealed_with_private_cards_hidden():
+    g = make(deck=cards("relic", "res_a"))
+    set_player(g, "b", faith=1)
+    g.step("a", Sacrifice(2))
+    g.step("b", Sacrifice(1))
+    seen_by_b = g.observe("b").view["gatherings"]
+    assert seen_by_b[0]["sacrificed"] == 2
+    assert [c.get("name", "?") for c in seen_by_b[0]["found"]] == ["?", "Resource A"]
+    assert seen_by_b[1] == {"player_id": "b", "sacrificed": 1, "fell": True, "found": []}
+    assert g.observe("a").view["gatherings"][0]["found"][0]["name"] == "Relic"
 
 
 def test_leader_only_actions_and_handover():
@@ -257,3 +296,88 @@ def test_action_roundtrip_and_bad_action():
         action_from_dict({"type": "Nope"})
     with pytest.raises(ValueError):
         action_from_dict({"type": "Sacrifice", "bogus": 1})
+
+
+def night(g: Game, event: str, **changes: Any) -> Game:
+    """Run tonight with a fixed event, from the evening of ``g``."""
+    g.state = replace(g.state, phase=Phase.EVENING, event_deck=(event,), **changes)
+    g.step(g.state.leader_id, EndEvening())
+    return g
+
+
+def test_single_use_protection_is_spent_only_when_it_prevents_harm():
+    g = night(make(), "blessing", completed_projects=("tent",))
+    assert g.state.completed_projects == ("tent",) and faith(g, "a") == 4
+    g = night(make(), "storm", completed_projects=("tent",))
+    assert g.state.completed_projects == () and faith(g, "a") == 3
+    assert any("used up" in line for line in g.state.night_report)
+
+
+def test_reusable_protection_is_preferred_over_single_use():
+    g = night(make(), "storm", completed_projects=("tent", "shelter"))
+    assert set(g.state.completed_projects) == {"tent", "shelter"} and faith(g, "a") == 3
+
+
+def test_protection_blocks_only_the_harmful_part():
+    g = make()
+    set_player(g, "a", hand=cards("res_a"))
+    night(g, "thieves", completed_projects=("palisade",))
+    assert len(hand(g, "a")) == 1
+    g = night(make(), "feast", completed_projects=("palisade",))  # same category, helpful
+    assert faith(g, "a") == 5
+
+
+def test_random_target_hits_exactly_one_god():
+    g = night(make(), "boar")
+    assert sorted([faith(g, "a"), faith(g, "b")]) == [1, 3]
+    assert any("lost 2 faith" in line for line in g.state.night_report)
+
+
+def test_weakest_target():
+    g = make()
+    set_player(g, "b", faith=1)
+    night(g, "pity")
+    assert len(hand(g, "b")) == 2 and hand(g, "a") == ()
+
+
+def test_single_use_gather_bonus():
+    g = make(deck=cards("res_a", "res_b", "res_c"), completed_projects=("bridge",))
+    g.step("a", Sacrifice(0))
+    g.step("b", Sacrifice(0))
+    assert g.state.completed_projects == ("bridge",)  # nobody gathered, so it is kept
+    g = make(deck=cards("res_a", "res_b", "res_c"), completed_projects=("bridge",))
+    g.step("a", Sacrifice(1))
+    g.step("b", Sacrifice(0))
+    assert len(hand(g, "a")) == 2 and g.state.completed_projects == ()
+
+
+@pytest.mark.parametrize(("sacrifice", "expected"), [(1, 2), (2, 2)])
+def test_conditional_perk(sacrifice, expected):
+    g = make(deck=cards("res_a", "res_b", "res_c"))
+    set_player(g, "a", perk="exactly_one")
+    g.step("a", Sacrifice(sacrifice))
+    g.step("b", Sacrifice(0))
+    assert len(hand(g, "a")) == expected
+
+
+def test_choosing_characters_then_the_first_night():
+    g = Game(ROSTER, S, seed=1)
+    g.step("a", ChooseCharacter(0))
+    a = g.state.player("a")
+    assert a is not None and a.perk == g.state.characters[0]
+    cards_seen_by_b = g.observe("b").view["characters"]
+    assert cards_seen_by_b[0]["owner"] == "a" and cards_seen_by_b[0]["perk"]["id"] == a.perk
+    assert all(c["perk"] is None for c in cards_seen_by_b[1:])  # face down: nothing leaks
+    assert Begin() not in g.legal_actions("a")  # b has not chosen yet
+    with pytest.raises(InvalidAction, match="faster"):
+        g.step("b", ChooseCharacter(0))  # lost the race: just pick another
+    g.step("b", ChooseCharacter(2))
+    assert g.legal_actions("b") == [] and Begin() in g.legal_actions("a")
+    g.step("a", Begin())
+    assert g.state.phase is Phase.NIGHT and g.state.last_event is not None
+    assert g.observe("a").view["characters"] == []
+
+
+def test_more_players_than_characters_repeats_them():
+    roster = [(str(i), str(i)) for i in range(6)]
+    assert len(Game(roster, S, seed=1).state.characters) == 6  # 4 perks, cycled

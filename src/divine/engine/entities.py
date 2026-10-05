@@ -28,6 +28,16 @@ class Project:
 
 
 @dataclass(frozen=True)
+class Gathering:
+    """One god's result from today's gathering, revealed to everyone at once."""
+
+    player_id: str
+    sacrificed: int
+    found: tuple[Card, ...] = ()
+    fell: bool = False  # sacrificed their last faith and turned mortal before gathering
+
+
+@dataclass(frozen=True)
 class Player:
     id: str
     name: str
@@ -35,6 +45,7 @@ class Player:
     perk: str | None = None
     hand: tuple[Card, ...] = ()
     plan: int | None = None  # faith locked in for today's gathering; hidden from others
+    character: int | None = None  # the character card (slot) this god flipped
 
     @property
     def mortal(self) -> bool:

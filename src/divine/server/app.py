@@ -41,6 +41,11 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
     manager = manager or RoomManager()
     conns: dict[str, Connections] = {}
 
+    @app.get("/api/scenario")
+    def scenario_info() -> dict[str, str]:
+        s = manager.scenario
+        return {"id": s.id, "name": s.name, "tagline": s.tagline}
+
     @app.post("/api/rooms")
     def create_room() -> dict[str, str]:
         return {"room_id": manager.create().room_id}
@@ -139,6 +144,8 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
     def index() -> FileResponse:
         return FileResponse(WEB_DIR / "index.html")
 
+    if manager.scenario.asset_dir:  # the active theme's images
+        app.mount("/assets", StaticFiles(directory=manager.scenario.asset_dir), name="assets")
     if (WEB_DIR / "static").is_dir():
         app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
     return app

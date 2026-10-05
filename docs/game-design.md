@@ -42,14 +42,24 @@ keeps a single **perk**. They must survive among the mortals until their exile e
 | Out of faith | mortal | can be restored |
 | Restoring a mortal | apotheosis | costs *n* relics (tunable) |
 
+## Choosing characters
+
+Right after the game starts, every god's character card lies face down: one card per perk,
+or more if there are more players than perks. Each player taps a card, which flips over for
+everyone and makes that god theirs. The first tap on a card wins; anyone who taps a card
+just taken gets a friendly "someone was faster" and picks another. Absent players get the
+first free card automatically. When everyone has a god, the leader taps **Let night fall**.
+
 ## Day structure
 
 Each round is one **day**, and each day starts with night. The game lasts a fixed number of
 days (tunable).
 
 1. **Night (event).** A global event is drawn and resolved automatically, e.g. a rainstorm, an
-   attack, or a chest washed ashore. Its effect may depend on the game state; for example, gods
-   without a shelter lose faith in the rain. Players make no decisions here.
+   attack, a chest washed ashore, or a blessing that restores faith. Its effect may depend on
+   the game state; for example, gods without a shelter lose faith in the rain. Players make no
+   decisions here. The event stays on screen until the leader taps **End night**, so nobody
+   is rushed into the morning.
 2. **Day (gathering).** Each god privately decides **how much faith to sacrifice** for gathering
    and locks it in. A god can lock in 0 to skip gathering. A god who is absent
    (disconnected) when the day starts, or who disconnects before locking in, automatically
@@ -95,15 +105,18 @@ days (tunable).
   - A public card is visible to everyone.
   - A private card's content is visible only to its holder. The others see that the god holds
     a private card, and its type, but not what it is.
-- **Placeholders first.** Cards, events, perks and projects start out as mechanical
-  placeholders (e.g. "Resource A", "Consumable +3", "Event: everyone loses 1 faith"). The
-  creative content gets filled in once the mechanics work.
+- Content lives in theme files; see "Content" below.
 
 ## Leader
 
-The first player to join a room is the **leader**. The leader starts and abandons projects and
-ends the evening. The leader can hand the role to another player. If the leader disconnects, a
+The first player to join a room is the **leader**. The leader ends the night, starts and
+abandons projects, ends the evening, and can **end the game early** for everyone. The leader can hand the role to another player. If the leader disconnects, a
 random connected player becomes leader.
+
+## Leaving
+
+Any player can leave a game from the menu; their seat becomes free for someone else to take
+over. When a game is over (won, lost or ended), everyone returns to the main screen.
 
 ## Player count
 
@@ -125,9 +138,55 @@ players. Raising the limit later is mostly UI and balance work:
 - Tuning numbers and content, to fill in later: number of days, relics per apotheosis,
   perks, project blueprints and their effects, the card mix.
 
-## Implementation status
+## Content: "The Exile" theme
 
-The full day cycle is implemented with **mechanical placeholder content**
-(`src/divine/scenarios/placeholder.py`): "Resource A/B/C", "Relic", "Consumable +1/+3",
-five events, three projects (Shelter, Palisade, Shrine) and three perks. The creative content
-replaces these later; see `architecture.md` for how scenarios plug in.
+The default theme is `src/divine/scenarios/exile.toml`. It is built from the suggestions in
+`content-suggestions.md`, and swapping in a different file swaps the theme.
+
+- **Resources:** three, Aether, Ambrosia and Celestial Wood (31 cards in total).
+- **Relics:** 10 different ones, private.
+- **Consumables:** 19 different ones, 25 cards in total, restoring 1–3 faith. The +3 ones
+  are private.
+- **Perks:** 8, each with a serious name ("God of Foresight") and a silly nickname
+  ("Insufferable Foresight").
+- **Event categories:** weather, wildlife, mortals, monster, divine, accident and resource.
+- **Projects:** 13, each either protecting against harmful events of certain categories or
+  improving gathering. Most come in two versions: a cheap single-use one (2–3 cards) and an
+  expensive permanent one (4–5 cards).
+- **Events:** 31 event cards. Each has a category, a flavour quote, a short story, and an
+  effect on every god, one random god, or the god with the least faith.
+
+**Art** is cut from the collages in `resources/`:
+- 24 events have their own round illustration, shown at the top of the night card. The
+  others, including the events added for balance, show a generic star.
+- All 19 consumables have pictures, shown on the cards and in chips.
+- All 8 gods have portraits, shown on character cards, as avatars and with perks.
+- Relics and resources still use emoji icons.
+
+**Mechanics added for this content.** These are small typed fields, with no new phases or
+actions:
+- events can target one random god or the weakest god
+- projects protect against event categories, and protection cancels only the harmful part
+  of an event
+- single-use projects
+- projects that add cards to gathering
+- perks that only apply for certain sacrifice amounts
+
+**Where the theme departs from the suggestions:**
+- **Ambrosia** is only a resource. The consumable "Ambrosia" was dropped to avoid two cards
+  with the same name.
+- **Mortal Cottage** protects everyone once instead of protecting one god, because
+  per-god protection would need project ownership.
+- **"Draw a resource and a relic"** became "draw 2 cards", because the deck is mixed.
+- **God of Thrift** finds +2 cards with at least 3 faith sacrificed, so it isn't strictly
+  worse than God of Plenty.
+- **Balance:** as written, the suggested events were much harsher than the tuned
+  placeholders. So several "everyone loses faith" events became "one random god", and six
+  events were added in the same voice: A Very Good Sunrise, Uneventful Night (×2), Raccoons
+  of Unusual Confidence, The Lost Shepherd, and The Hot Spring.
+
+**Balance (to be tuned by playtesting):**
+- 25 of the 66 cards in the deck restore faith, worth about 0.64 faith per card drawn.
+- Of the 31 event cards, 6 cost every god faith, 9 harm one god, 1 costs everyone a card,
+  6 restore faith, 7 hand out cards, and 2 do nothing.
+- Taken together, harm and help roughly cancel out before protections.

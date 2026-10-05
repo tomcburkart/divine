@@ -6,7 +6,7 @@ health and the currency they sacrifice to gather resources; at 0 faith a god tur
 restored with relics. Python package `divine`. Non-commercial fan project.
 
 **Read `docs/game-design.md` before changing mechanics.** It records the owner's decisions:
-- the night → day → evening structure
+- choosing characters by flipping face-down cards, then the night → day → evening structure
 - a day phase where choices are locked in, then revealed together
 - a free-form evening with leader-started projects and consumables that restore faith
 - public/private cards
@@ -16,9 +16,10 @@ restored with relics. Python package `divine`. Non-commercial fan project.
 
 `docs/architecture.md` ("Planned changes") says how they map onto the engine.
 
-The full day cycle is implemented and playable on phones. **Content is mechanical
-placeholders** (`src/divine/scenarios/placeholder.py`: "Resource A", "Consumable +3", …).
-The real comical content comes later and only touches scenario data.
+The full day cycle is implemented and playable on phones. **Content lives in TOML theme
+files** in `src/divine/scenarios/`: `exile.toml` is the default theme, and
+`placeholder.toml` is the mechanics-only set the tests use. Pick one with
+`divine --scenario <id or path> server`.
 
 ## Commands
 
@@ -41,7 +42,7 @@ server and click through a game on a phone-sized browser window.
 ```
 engine/  ← server/ (FastAPI)  ← web/ (TS browser client)
    ↑   ↑
-   │  scenarios/ (content data; imports engine/scenario.py types only)
+   │  scenarios/ (TOML themes + loader.py; imports engine/scenario.py types only)
 cli/, simulate.py, agents/
 ```
 
@@ -61,7 +62,9 @@ cli/, simulate.py, agents/
   `seed + action history`, and a serialized state must resume identically. Never call
   `random` directly in the engine; never iterate over sets/unordered data when it affects
   outcomes.
-- **No turn order.** Day: every non-mortal god owes one `Sacrifice` (`state.awaiting_plan`).
+- **No turn order.** Choose (once, at the start): everyone flips a face-down character
+  card (`ChooseCharacter`), then the leader acts (`Begin`). Night: the event has already
+  resolved; only the leader acts (`EndNight`). Day: every non-mortal god owes one `Sacrifice` (`state.awaiting_plan`).
   Evening: anyone acts in any order; the leader ends it. `legal_actions(pid)` encodes all of
   this, and `validate` just checks membership.
 - **Hidden information**: only `Game.observe(pid)` / `views.player_view` may reach clients.
@@ -104,7 +107,9 @@ cli/, simulate.py, agents/
    `engine/serialization.py` so the round-trip test still passes, and decide in
    `engine/views.py` what each player may see.
 4. New content effect (event/project/perk): add a typed field in `engine/scenario.py`, handle
-   it in `rules.py`, use it in `scenarios/placeholder.py`.
+   it in `rules.py`, describe it in the `*_effect` functions in `views.py` (players see that
+   generated text), accept the key in `scenarios/loader.py`, and use it in
+   `placeholder.toml` for tests.
 5. Random effects draw from the passed-in `rng`, never a fresh one.
 6. Update `web/src/main.ts` if it needs to display the new state, then rebuild.
 7. Add engine tests (`tests/engine/`). The tests' `make()` helper gives players 3 faith, no
@@ -123,8 +128,12 @@ cli/, simulate.py, agents/
   accidentally cursed. Lose 1 faith."
 - Max 8 players for now, via one constant. Don't otherwise hard-code a player count; scale
   balance numbers with it instead.
-- Cards, events, perks and projects are **mechanical placeholders** until the mechanics work;
-  the creative content comes later.
-- Keep scenario content (card/event names, flavour) separate from mechanics, so other
-  mythologies can be added later by swapping content only.
+- **Themes are data.** Names, flavour, stories, icons and images go in the TOML files and
+  the theme's asset folder (`scenarios/exile/`), never in Python or TypeScript. Pictures
+  are found automatically as `<section>/<id>.webp` (e.g. `perks/god-of-war.webp`), falling
+  back to `<section>/generic.webp`. To cut a new collage of
+  round pictures, use `scripts/crop_collage.py` (see `docs/architecture.md`). Rules text is generated from mechanical fields, so don't write it in
+  TOML. Never rename ids in `placeholder.toml`, because the tests use them.
+- **Animations** (`web/src/main.ts`) must only play for what changed: add classes based on
+  the `Fx` diff, never unconditionally, because every update re-renders the page's HTML.
 - LAN-only, in-person play: don't add accounts, databases or cloud hosting.

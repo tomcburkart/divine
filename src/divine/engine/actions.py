@@ -14,6 +14,16 @@ class Action:
         return type(self).__name__
 
 
+# Choosing characters
+
+
+@dataclass(frozen=True)
+class ChooseCharacter(Action):
+    """Flip a face-down character card; its god (perk) becomes yours."""
+
+    slot: int
+
+
 # Day
 
 
@@ -78,6 +88,21 @@ class AbandonProject(Action):
 
 
 @dataclass(frozen=True)
+class Begin(Action):
+    """Everyone has a character: let the first night fall."""
+
+
+@dataclass(frozen=True)
+class EndNight(Action):
+    """Dawn breaks: move on from the night's event to the day."""
+
+
+@dataclass(frozen=True)
+class EndGame(Action):
+    """Stop the game early for everyone."""
+
+
+@dataclass(frozen=True)
 class EndEvening(Action):
     """Abandon any open project, discard unclaimed loot, and let night fall."""
 
@@ -90,6 +115,8 @@ class SetLeader(Action):
 ACTION_TYPES: dict[str, type[Action]] = {
     c.__name__: c
     for c in (
+        ChooseCharacter,
+        Begin,
         Sacrifice,
         GiveCard,
         Consume,
@@ -99,7 +126,9 @@ ACTION_TYPES: dict[str, type[Action]] = {
         Apotheosis,
         StartProject,
         AbandonProject,
+        EndNight,
         EndEvening,
+        EndGame,
         SetLeader,
     )
 }

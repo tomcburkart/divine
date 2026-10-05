@@ -10,11 +10,31 @@ from divine.server.rooms import GameRoom, RoomError
 
 
 def started_room() -> tuple[GameRoom, str, str]:
+    """Two gods who have chosen their characters, at the first night."""
     room = GameRoom("ROOM", seed=1)
     a, b = room.join("Ann").id, room.join("Bo").id
     room.set_ready(a)
     assert room.set_ready(b)
+    room.act(a, {"type": "ChooseCharacter", "slot": 0})
+    room.act(b, {"type": "ChooseCharacter", "slot": 1})
+    room.act(a, {"type": "Begin"})
     return room, a, b
+
+
+def test_absent_god_gets_a_character_card():
+    room = GameRoom("ROOM", seed=1)
+    a, b = room.join("Ann").id, room.join("Bo").id
+    room.set_ready(a)
+    room.set_ready(b)
+    room.disconnect(b)
+    assert room.game is not None
+    p = room.game.state.player(b)
+    assert p is not None and p.character == 0
+    with pytest.raises(RoomError, match="faster"):
+        room.act(a, {"type": "ChooseCharacter", "slot": 0})
+    room.act(a, {"type": "ChooseCharacter", "slot": 1})
+    room.act(a, {"type": "Begin"})
+    assert room.game.state.phase is Phase.NIGHT
 
 
 def test_room_is_capped():
@@ -40,6 +60,8 @@ def test_absent_god_locks_in_zero():
     room, a, b = started_room()
     assert room.game is not None
     room.disconnect(b)
+    assert room.game.state.phase is Phase.NIGHT  # nothing to lock in yet
+    room.act(a, {"type": "EndNight"})
     p = room.game.state.player(b)
     assert p is not None and p.plan == 0
     room.act(a, {"type": "Sacrifice", "amount": 1})
@@ -49,10 +71,12 @@ def test_absent_god_locks_in_zero():
 def test_god_absent_at_dawn_locks_in_zero():
     room, a, b = started_room()
     assert room.game is not None
+    room.act(a, {"type": "EndNight"})
     room.act(a, {"type": "Sacrifice", "amount": 0})
     room.act(b, {"type": "Sacrifice", "amount": 0})
     room.disconnect(b)  # during the evening: nothing to do yet
     room.act(a, {"type": "EndEvening"})
+    room.act(a, {"type": "EndNight"})
     assert room.game.state.phase is Phase.DAY
     assert room.game.state.awaiting_plan == (a,)
 
@@ -90,6 +114,19 @@ def test_two_clients_play():
         b.send_json({"type": "ready"})
         for ws in (a, b):
             msg = recv_until(ws, "game_state")
+        assert msg["view"]["phase"] == "choose"
+        for ws, slot in ((a, 0), (b, 1)):
+            choose = {"type": "ChooseCharacter", "slot": slot}
+            ws.send_json({"type": "player_action", "action": choose})
+            recv_until(a, "game_state")
+            recv_until(b, "game_state")
+        a.send_json({"type": "player_action", "action": {"type": "Begin"}})
+        for ws in (a, b):
+            msg = recv_until(ws, "game_state")
+        assert msg["view"]["phase"] == "night"
+        a.send_json({"type": "player_action", "action": {"type": "EndNight"}})
+        for ws in (a, b):
+            msg = recv_until(ws, "game_state")
         assert {"type": "Sacrifice", "amount": 0} in msg["legal_actions"]
         a.send_json({"type": "player_action", "action": {"type": "Sacrifice", "amount": 1}})
         for ws in (a, b):
@@ -124,3 +161,10 @@ def test_invalid_action_error():
     with client.websocket_connect(f"/ws/{room}") as a:
         a.send_json({"type": "player_action", "action": {"type": "EndEvening"}})
         assert a.receive_json()["type"] == "error"
+
+
+def test_theme_images_are_served():
+    client = TestClient(create_app())
+    response = client.get("/assets/events/storm.webp")
+    assert response.status_code == 200 and response.content[:4] == b"RIFF"
+    assert client.get("/api/scenario").json()["id"] == "exile"

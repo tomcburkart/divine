@@ -8,6 +8,7 @@ from typing import Any
 
 from ..engine import (
     MAX_PLAYERS,
+    ChooseCharacter,
     Game,
     InvalidAction,
     Sacrifice,
@@ -96,8 +97,10 @@ class GameRoom:
     def _maintain(self) -> None:
         """Keep the game moving despite absent players. Runs after every change.
 
-        The automatic moves go through ``Game.step`` like any other, so they are recorded in
-        the history and the game still replays exactly.
+        Absent gods get a character card and lock in a zero sacrifice; a free leader seat
+        hands leadership to a connected god. The automatic moves go through ``Game.step``
+        like any other, so they are recorded in the history and the game still replays
+        exactly.
         """
         game = self.game
         if game is None or game.is_over:
@@ -111,6 +114,9 @@ class GameRoom:
             ]
             if heirs:
                 game.step(leader, SetLeader(secrets.choice(heirs)))
+        # Absent gods get the first free character card, so choosing never stalls.
+        while absent := [p for p in game.state.awaiting_character if not self.players[p].connected]:
+            game.step(absent[0], ChooseCharacter(game.state.free_characters()[0]))
         # Re-check after every step: the last plan resolves the day and ends the loop.
         while absent := [p for p in game.state.awaiting_plan if not self.players[p].connected]:
             game.step(absent[0], Sacrifice(0))
@@ -132,14 +138,16 @@ class GameRoom:
 
 
 class RoomManager:
-    def __init__(self) -> None:
+    def __init__(self, scenario: Scenario = DEFAULT) -> None:
+        self.scenario = scenario
         self.rooms: dict[str, GameRoom] = {}
 
     def create(self, seed: int | None = None) -> GameRoom:
         room_id = secrets.token_hex(2).upper()
         while room_id in self.rooms:
             room_id = secrets.token_hex(2).upper()
-        room = GameRoom(room_id, seed=seed if seed is not None else secrets.randbits(32))
+        seed = seed if seed is not None else secrets.randbits(32)
+        room = GameRoom(room_id, seed=seed, scenario=self.scenario)
         self.rooms[room_id] = room
         return room
 

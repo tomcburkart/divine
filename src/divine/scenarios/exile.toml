@@ -1,0 +1,629 @@
+# The Exile: the default theme. Petty gods, kicked out of the Pantheon, stranded among mortals.
+#
+# This file is pure content. Swap themes by writing another file with the same structure and
+# starting the server with `divine server --scenario path/to/theme.toml`. Rules texts
+# ("Every god loses 1 faith.") are generated from the mechanical fields, so only names,
+# flavour, stories and icons need writing.
+#
+# Item ids are derived from names unless given explicitly (`id = "..."`).
+
+[scenario]
+id = "exile"
+name = "The Exile"
+tagline = "Exiled from the Pantheon. Stranded on earth. Mildly inconvenienced."
+victory = "The Pantheon grudgingly re-admits you. Nobody mentions the berries."
+defeat = "The whole pantheon is mortal now. At least the sandwiches are good."
+# Images live in the exile/ folder next to this file, one subfolder per section (events/,
+# consumables/, perks/, …). An item picks up <section>/<id>.webp automatically, or set
+# `image = "..."` on it; without its own picture it uses <section>/generic.webp if present,
+# otherwise its `icon`.
+
+[settings]
+days = 8
+start_faith = 3
+max_faith = 6
+relics_per_apotheosis = 3
+restored_faith = 3
+
+# Event categories. Projects protect against categories; a protected event loses only its
+# harmful part (faith or card loss), so a good night is never "protected away".
+[categories]
+weather = { name = "Weather", icon = "⛈️" }
+wildlife = { name = "Wildlife", icon = "🐗" }
+mortals = { name = "Mortals", icon = "🧑‍🌾" }
+monster = { name = "Monster", icon = "🐙" }
+divine = { name = "Divine", icon = "✨" }
+accident = { name = "Accident", icon = "🌋" }
+resource = { name = "Resource", icon = "📦" }
+
+
+# ── Resources ──────────────────────────────────────────────────────────────────────────────
+# Building materials for projects. Fields: name, copies, icon, flavor, private (default false).
+
+[[resources]]
+id = "aether"
+name = "Aether"
+icon = "✨"
+copies = 10
+flavor = "It is difficult to explain what Aether is. It is even more difficult to explain why you have been carrying it in a bucket."
+
+[[resources]]
+id = "ambrosia"
+name = "Ambrosia"
+icon = "🍯"
+copies = 9
+flavor = "Apparently the gods used to eat this. Now you're using it to repair a roof."
+
+[[resources]]
+id = "wood"
+name = "Celestial Wood"
+icon = "🪵"
+copies = 12
+flavor = "It looks like wood. It weighs like wood. It occasionally whispers."
+
+
+# ── Relics ─────────────────────────────────────────────────────────────────────────────────
+# Fragments of the old divine world; any 3 restore a mortal god. Private by default, 1 copy.
+
+[[relics]]
+name = "Broken Divine Seal"
+icon = "📜"
+flavor = "It was probably important before someone broke it."
+
+[[relics]]
+name = "Fragment of the Pantheon Gate"
+icon = "🧱"
+flavor = "You could go home with this. Unfortunately, it's only a brick."
+
+[[relics]]
+name = "Oracle's Eye"
+icon = "👁️"
+flavor = "It knows what you did. It is choosing not to tell anyone."
+
+[[relics]]
+name = "Unreasonably Shiny Pebble"
+icon = "💎"
+flavor = "You are not entirely sure this is a relic, but nobody can stop staring at it."
+
+[[relics]]
+name = "Golden Laurel"
+icon = "🌿"
+flavor = "At least someone still recognizes your greatness."
+
+[[relics]]
+name = "Thunderbolt Fragment"
+icon = "⚡"
+flavor = "Do not lick it."
+
+[[relics]]
+name = "Immortal's Sandal"
+icon = "👡"
+flavor = "It is somehow always the correct size."
+
+[[relics]]
+name = "Piece of a Divine Statue"
+icon = "🗿"
+flavor = "The resemblance is flattering, although the nose is questionable."
+
+[[relics]]
+name = "Star-forged Coin"
+icon = "🪙"
+flavor = "It has no monetary value, but it makes you feel extremely important."
+
+[[relics]]
+name = "Celestial Key"
+icon = "🗝️"
+flavor = "It opens something. Nobody knows what."
+
+
+# ── Consumables ────────────────────────────────────────────────────────────────────────────
+# Restore `faith` when eaten (all of it to one god). Fields: name, faith, copies (default 1),
+# private (default false), icon, flavor.
+
+[[consumables]]
+name = "Dewdrop of Dawn"
+icon = "💧"
+faith = 1
+copies = 2
+flavor = "Collected at sunrise from a flower that insists it is not a flower."
+
+[[consumables]]
+name = "Mortal Snack"
+icon = "🥨"
+faith = 1
+copies = 2
+flavor = "You survived for thousands of years and somehow this is the most satisfying thing you've eaten."
+
+[[consumables]]
+name = "Ambrosia Biscuit"
+icon = "🍪"
+faith = 1
+copies = 2
+flavor = "The gods once considered this a delicacy. Standards have clearly declined."
+
+[[consumables]]
+name = "Tear of a Nymph"
+icon = "💦"
+faith = 1
+copies = 2
+flavor = "Apparently these are nutritious. Emotionally, this feels questionable."
+
+[[consumables]]
+name = "Comet Candy"
+icon = "☄️"
+faith = 1
+copies = 2
+flavor = "It tastes like sugar and impending astronomical events."
+
+[[consumables]]
+name = "Starfruit"
+icon = "⭐"
+faith = 1
+copies = 2
+flavor = "Literally contains a tiny star."
+
+[[consumables]]
+name = "Nectar"
+icon = "🌺"
+faith = 2
+flavor = "Sweet enough to make you briefly forgive everyone else."
+
+[[consumables]]
+name = "Celestial Sandwich"
+icon = "🥪"
+faith = 2
+flavor = "Bread, cheese, something glowing, and absolutely no explanation."
+
+[[consumables]]
+name = "Eternal Flame"
+icon = "🔥"
+faith = 2
+flavor = "Not so eternal."
+
+[[consumables]]
+name = "Mystery Stew"
+icon = "🍲"
+faith = 2
+flavor = "Nobody remembers who cooked it. Nobody wants to know."
+
+[[consumables]]
+name = "Moonlit Fig"
+icon = "🌙"
+faith = 2
+flavor = "It tastes like fruit, moonlight, and questionable decisions."
+
+[[consumables]]
+name = "Cloudberry of the Gods"
+icon = "☁️"
+faith = 2
+flavor = "It floats slightly above the plate."
+
+[[consumables]]
+name = "Forbidden Grape"
+icon = "🍇"
+faith = 2
+flavor = "Nobody remembers why it was forbidden. Nobody wants to be the first to find out."
+
+[[consumables]]
+name = "Ambrosial Soup"
+icon = "🥣"
+faith = 2
+flavor = "Nobody knows what is in it, but it glows reassuringly."
+
+[[consumables]]
+name = "Potion of Questionable Immortality"
+icon = "🧪"
+faith = 2
+flavor = "The label says 'probably immortal.'"
+
+[[consumables]]
+name = "Golden Apple"
+icon = "🍎"
+faith = 3
+private = true
+flavor = "There is absolutely no reason three gods should be fighting over this."
+
+[[consumables]]
+name = "Phoenix Egg"
+icon = "🥚"
+faith = 3
+private = true
+flavor = "It is warm. It is glowing. It is probably not supposed to be eaten."
+
+[[consumables]]
+name = "Dragon's Breakfast"
+icon = "🍳"
+faith = 3
+private = true
+flavor = "Mostly eggs. Probably."
+
+[[consumables]]
+name = "Divine Leftovers"
+icon = "🥡"
+faith = 3
+private = true
+flavor = "Someone cooked this yesterday. It has somehow become more powerful overnight."
+
+
+# ── Perks ──────────────────────────────────────────────────────────────────────────────────
+# One per god, dealt at random. `name` is the serious title, `nickname` the silly one.
+# Effects: extra_draw (optionally only with extra_draw_min..extra_draw_max faith sacrificed),
+# event_shield, consume_bonus.
+
+[[perks]]
+name = "God of Foresight"
+nickname = "Insufferable Foresight"
+event_shield = 1
+flavor = "I knew this would happen."
+
+[[perks]]
+name = "God of Thrift"
+nickname = "The Accountant"
+extra_draw = 2
+extra_draw_min = 3
+flavor = "You call it hoarding. I call it resource management."
+
+[[perks]]
+name = "God of Plenty"
+nickname = "More Is More"
+extra_draw = 1
+flavor = "Why gather one thing when you could gather slightly more of the same thing?"
+
+[[perks]]
+name = "God of Sleep"
+nickname = "Professional Napper"
+consume_bonus = 1
+flavor = "A well-rested god is a productive god. Eventually."
+
+[[perks]]
+name = "God of War"
+nickname = "Violence Solves Everything"
+event_shield = 1
+flavor = "Have you considered hitting the problem?"
+
+[[perks]]
+name = "God of Beauty"
+nickname = "Blessed by Good Taste"
+consume_bonus = 1
+flavor = "This ambrosia tastes significantly better when consumed from a nicer cup."
+
+[[perks]]
+name = "God of Preparedness"
+nickname = "Unreasonably Prepared"
+event_shield = 1
+flavor = "Of course I brought one."
+
+[[perks]]
+name = "God of Mischief"
+nickname = "Technically Not Cheating"
+extra_draw = 1
+extra_draw_max = 1
+flavor = "I wouldn't call it cheating. I would call it creative interpretation."
+
+
+# ── Projects ───────────────────────────────────────────────────────────────────────────────
+# Built in the evening from pledged resources: cost = { resource_id = count }.
+# Effects: protects = [categories] (or ["any"]), single_use, gather_bonus, nightly_faith.
+# Rule of thumb: single-use protection costs 2-3 cards, reusable protection 4-5.
+
+[[projects]]
+name = "Mortal Cottage"
+icon = "🛖"
+cost = { wood = 2 }
+protects = ["weather"]
+single_use = true
+flavor = "The mortals built these without divine powers. You refuse to be shown up by mortals."
+
+[[projects]]
+name = "Divine Shelter"
+icon = "⛺"
+cost = { wood = 2, ambrosia = 1 }
+protects = ["weather", "accident"]
+single_use = true
+flavor = "It is technically a shelter. The fact that three walls are missing is a design choice."
+
+[[projects]]
+name = "Heavenly Pavilion"
+icon = "☂️"
+cost = { aether = 2, wood = 2 }
+protects = ["weather", "accident"]
+flavor = "A normal shelter keeps out the rain. This one keeps out the concept of rain."
+
+[[projects]]
+name = "Divine Campfire"
+icon = "🔥"
+cost = { wood = 1, ambrosia = 1 }
+protects = ["wildlife", "monster"]
+single_use = true
+flavor = "The flames are divine. The smoke is unfortunately still normal."
+
+[[projects]]
+name = "Divine Watchtower"
+icon = "🗼"
+cost = { wood = 2, aether = 1, ambrosia = 1 }
+protects = ["wildlife", "monster"]
+flavor = "From up here, you can see danger approaching. Unfortunately, danger can also see you."
+
+[[projects]]
+name = "Shrine of Mild Importance"
+icon = "🌟"
+cost = { aether = 1, ambrosia = 1 }
+protects = ["divine", "mortals"]
+single_use = true
+flavor = "It is not a temple. It is barely even a shrine. Please stop asking."
+
+[[projects]]
+name = "Temple of Questionable Engineering"
+icon = "🏛️"
+cost = { aether = 2, wood = 2, ambrosia = 1 }
+protects = ["divine", "mortals"]
+nightly_faith = 1
+flavor = "No architect will admit to designing it."
+
+[[projects]]
+name = "Oracle's Tent"
+icon = "🔮"
+cost = { aether = 1, wood = 1 }
+protects = ["any"]
+single_use = true
+flavor = "The oracle predicted that something bad would happen. She declined to specify what."
+
+[[projects]]
+name = "Ambrosial Storage"
+icon = "🫙"
+cost = { wood = 1, ambrosia = 2 }
+protects = ["resource"]
+flavor = "A normal pantry would have been cheaper."
+
+[[projects]]
+name = "Cloud Bridge"
+icon = "🌉"
+cost = { aether = 1, wood = 1 }
+gather_bonus = 1
+single_use = true
+flavor = "It seemed like a shortcut. Then someone remembered that clouds are not solid."
+
+[[projects]]
+name = "Winged Donkey"
+icon = "🫏"
+cost = { ambrosia = 1, wood = 1, aether = 1 }
+gather_bonus = 2
+single_use = true
+flavor = "You finally found a practical use for divine livestock. It flies away afterwards."
+
+[[projects]]
+name = "Golden Harvester"
+icon = "🌾"
+cost = { ambrosia = 2, aether = 2 }
+gather_bonus = 1
+flavor = "It was forged by the gods. It is therefore completely unnecessary."
+
+[[projects]]
+name = "Giant Wooden Horse"
+icon = "🐴"
+cost = { wood = 3, aether = 1 }
+flavor = "Everyone agrees this is an excellent idea. Nobody remembers why."
+
+
+# ── Events ─────────────────────────────────────────────────────────────────────────────────
+# One is drawn each night. Fields: name, category, copies (default 1), target ("all",
+# "random" = one random god, "weakest" = the god with the least faith), faith, draw,
+# lose_cards, flavor (a short quote), story.
+
+[[events]]
+name = "Unexpected Rain"
+category = "weather"
+faith = -1
+flavor = "Surely this will pass."
+story = """Just as everyone was settling down for the night, the sky opened without warning. Within seconds, the camp was soaked. One god attempted to command the clouds to stop and was deeply offended when they refused to listen."""
+
+[[events]]
+name = "Storm"
+category = "weather"
+faith = -2
+flavor = "That sounds expensive."
+story = """Thunder shook the ground throughout the night. Lightning struck dangerously close to camp several times. One god claimed to be controlling the storm, right up until a tree fell directly onto their sleeping area."""
+
+[[events]]
+name = "A Very Good Sunrise"
+category = "weather"
+faith = 1
+flavor = "Fine. That one was nice."
+story = """The night ended with a sunrise so spectacular that several gods immediately tried to take credit for it. The argument lasted until breakfast, but everyone felt a little more divine."""
+
+[[events]]
+name = "Uneventful Night"
+category = "weather"
+copies = 2
+flavor = "Suspicious."
+story = """Nothing happened. Several gods found this deeply suspicious and stayed up all night waiting for something to go wrong. Nothing did, which only made it worse."""
+
+[[events]]
+name = "The Worst Mosquitoes"
+category = "wildlife"
+faith = -1
+flavor = "Why are they so large?"
+story = """A swarm of mosquitoes descended on the camp. They seemed particularly interested in divine blood, perhaps because it tastes better. By morning, several gods had enormous bites and one had declared mosquitoes a mortal enemy."""
+
+[[events]]
+name = "Wild Boar"
+category = "wildlife"
+target = "random"
+faith = -2
+flavor = "Do not make eye contact."
+story = """A wild boar charged through camp, scattering supplies and dignity in equal measure. One god attempted to intimidate it. The boar was unimpressed."""
+
+[[events]]
+name = "Questionable Berries"
+category = "wildlife"
+target = "random"
+faith = -1
+flavor = "They look delicious."
+story = """Someone found a bush covered in beautiful glowing berries. Naturally, someone ate one. There was a brief silence, followed by a loud scream from somewhere behind the camp. The berries have since been declared "probably fine.\""""
+
+[[events]]
+name = "The Unreasonably Loud Frog"
+category = "wildlife"
+faith = -1
+flavor = "RIBBIT."
+story = """A frog appeared near the camp during the night and proceeded to make an astonishing amount of noise. Nobody slept properly. By sunrise, one god had sworn revenge against the entire amphibian kingdom."""
+
+[[events]]
+name = "Raccoons of Unusual Confidence"
+category = "wildlife"
+target = "random"
+lose_cards = 2
+flavor = "They had a plan."
+story = """In the middle of the night, a family of raccoons calmly unpacked one god's belongings, selected the best items, and left. The god in question watched the whole thing and later described it as "honestly impressive.\""""
+
+[[events]]
+name = "Ancient Offering"
+category = "mortals"
+target = "random"
+draw = 2
+flavor = "Finally, someone appreciates us."
+story = """At dawn, the gods discovered a small offering left by mortals near the edge of the camp. It was clearly intended for some deity, although nobody could remember which one. Everyone agreed to accept it on behalf of the divine community, and one god accepted it slightly faster than the others."""
+
+[[events]]
+name = "Mysterious Stranger"
+category = "mortals"
+faith = 1
+flavor = "Are you... gods?"
+story = """A strange mortal appeared at the edge of camp carrying a basket. They stared at the gods for a long time, left the basket on the ground, and walked away without saying another word. Nobody knows whether this was an act of worship, pity, or simply a very confused picnic."""
+
+[[events]]
+name = "The Mortals Are Praying"
+category = "mortals"
+copies = 2
+faith = 1
+flavor = "They remembered us!"
+story = """Somewhere nearby, a group of mortals began praying. Nobody could make out exactly what they were asking for, but the gods could feel their attention. Several gods immediately began arguing over which of them was receiving the prayers."""
+
+[[events]]
+name = "The Mortals Are Angry"
+category = "mortals"
+faith = -1
+flavor = "Perhaps we deserve this."
+story = """A group of mortals gathered nearby and loudly complained about the gods. The complaints were surprisingly specific. Several gods recognized their own names being mentioned and insisted that the accusations were completely unfounded."""
+
+[[events]]
+name = "Suspiciously Generous Mortal"
+category = "mortals"
+target = "random"
+draw = 2
+flavor = "This seems legitimate."
+story = """A mortal approached the camp carrying a large bundle of supplies and offered it without asking for anything in return. This was immediately recognized as suspicious. After several minutes of discussion, the gods decided to take the supplies anyway."""
+
+[[events]]
+name = "The Divine Picnic"
+category = "mortals"
+draw = 1
+flavor = "They left food!"
+story = """A group of mortals held a picnic nearby and accidentally left several things behind. The gods waited until everyone had gone before rushing over to investigate. It was not dignified, but it was effective."""
+
+[[events]]
+name = "The Lost Shepherd"
+category = "mortals"
+target = "weakest"
+faith = 2
+flavor = "You look like you need this more than me."
+story = """A lost shepherd stumbled into camp, took one look at the most miserable god present, and shared his entire dinner with them. He left before anyone could explain that they were, technically, a deity."""
+
+[[events]]
+name = "Something in the Woods"
+category = "monster"
+target = "random"
+faith = -2
+flavor = "Don't worry. I definitely saw it."
+story = """Something enormous moved through the trees during the night. Nobody got a good look at it. One god insists it had six heads. Another claims it was just a deer. The third refuses to discuss the incident."""
+
+[[events]]
+name = "The Very Small Sea Monster"
+category = "monster"
+target = "random"
+faith = -1
+flavor = "It's adorable."
+story = """A tiny sea monster crawled onto the beach and wandered through camp. It knocked over several supplies before getting stuck inside a bucket. Eventually someone returned it to the ocean, and was bitten for their trouble."""
+
+[[events]]
+name = "Divine Intervention"
+category = "divine"
+target = "weakest"
+draw = 2
+flavor = "You're welcome."
+story = """A strange glow appeared above the weakest god in camp. Nobody knows which higher power caused it, and nobody is willing to admit responsibility. The glow vanished almost immediately, leaving behind a small pile of useful materials."""
+
+[[events]]
+name = "Fallen Star"
+category = "divine"
+target = "random"
+draw = 2
+flavor = "That was definitely mine."
+story = """A star fell from the sky and landed somewhere nearby with a tremendous crash. Several gods immediately claimed ownership. After a brief argument, they discovered that none of them could remember what the star was supposed to do."""
+
+[[events]]
+name = "Divine Bureaucracy"
+category = "divine"
+target = "random"
+faith = -1
+flavor = "Your request has been denied."
+story = """A messenger from the Pantheon arrived carrying an enormous stack of paperwork. Unfortunately, it was addressed to the wrong gods. The messenger apologized, stamped several forms anyway, and disappeared."""
+
+[[events]]
+name = "The Helpful Nymph"
+category = "divine"
+draw = 1
+flavor = "You look terrible."
+story = """A nymph emerged from the forest, looked at the gods, and immediately started laughing. After recovering, she took pity on them and left behind several useful things before disappearing back into the trees."""
+
+[[events]]
+name = "The Sky Is Falling"
+category = "divine"
+target = "random"
+faith = -1
+flavor = "Probably fine."
+story = """Something fell from the sky during the night. Then something else fell. Then several more things fell. Eventually the gods realized they were merely being pelted with harmless celestial debris, although one particularly unlucky god was hit repeatedly."""
+
+[[events]]
+name = "Oracle's Bad Feeling"
+category = "divine"
+target = "random"
+faith = -1
+flavor = "Something bad is going to happen."
+story = """The oracle woke everyone in the middle of the night because she had experienced a terrible vision. After several minutes of panic, it turned out the vision was about a particularly unpleasant dream she had the previous evening. One god never got back to sleep."""
+
+[[events]]
+name = "Minor Earthquake"
+category = "accident"
+target = "random"
+faith = -1
+flavor = "Was that supposed to happen?"
+story = """Just as everyone was falling asleep, the ground began shaking underneath the camp. Luckily, nothing serious happened. Unfortunately, one god was so frightened that they fainted and had to be carried back to bed."""
+
+[[events]]
+name = "Unscheduled Volcano"
+category = "accident"
+faith = -1
+flavor = "Was that there yesterday?"
+story = """A small volcano appeared in the distance overnight. Nobody remembers seeing it before. It produced a modest amount of smoke and an impressive amount of panic before going quiet again."""
+
+[[events]]
+name = "The Hot Spring"
+category = "accident"
+faith = 2
+flavor = "Nobody is getting out. Ever."
+story = """Someone fell into a hole in the dark. It turned out to be a hot spring. By midnight the entire pantheon was in it, and for one blissful hour nobody argued about anything."""
+
+[[events]]
+name = "Washed-Up Chest"
+category = "resource"
+draw = 1
+flavor = "Treasure!"
+story = """Something large washed ashore during the night. Inside was a collection of surprisingly useful things. Nobody knows where the chest came from, but everyone agrees that asking questions would probably make the treasure disappear."""
+
+[[events]]
+name = "Ambrosia Shortage"
+category = "resource"
+lose_cards = 1
+flavor = "Who drank all of it?"
+story = """The gods discovered that some of their carefully stored supplies had mysteriously disappeared overnight. Nobody admitted to eating them. Everyone immediately accused everyone else."""
