@@ -7,6 +7,7 @@ Effects are plain typed fields rather than code, so a scenario is pure data (see
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
@@ -85,6 +86,7 @@ class ProjectDef:
     single_use: bool = False  # used up the first time it protects or boosts a gathering
     gather_bonus: int = 0  # extra cards for every god who gathers with at least 1 faith
     nightly_faith: int = 0  # faith every non-mortal god regains at each night once built
+    shelters: int | None = None  # gods it protects from one event, weakest first; None: all
     flavor: str = ""
     icon: str = ""
 
@@ -100,6 +102,7 @@ class PerkDef:
     extra_draw_max: int | None = None  # ...and at most this much
     event_shield: int = 0  # reduces faith lost to night events
     consume_bonus: int = 0  # extra faith when consuming
+    uses: int | None = None  # times per game the perk works; None: every time
     image: str = ""  # portrait, path inside the scenario's asset folder
 
     def draw_bonus(self, sacrificed: int) -> int:
@@ -114,6 +117,25 @@ class Settings:
     max_faith: int = 6
     relics_per_apotheosis: int = 3
     restored_faith: int = 3
+    # Difficulty (0-10, picked by the leader before the game; this is the default) acts in
+    # two ways. Harmful night events are shuffled towards the top of the event deck with
+    # the weight exp(difficulty_step * (difficulty - 5) + player_scaling * (players - 4)),
+    # so at difficulty 5 with 4 players the deck is shuffled evenly...
+    difficulty: float = 5.0
+    difficulty_step: float = 0.0
+    player_scaling: float = 0.0
+    # ...and project costs are multiplied by
+    #   1 + cost_step * (difficulty - 5) + cost_scaling * difficulty * (players - 4),
+    # rounded (at least 1 of each resource): harder games cost more, and bigger groups,
+    # who gather more, pay more, the more so the harder the game.
+    cost_step: float = 0.0
+    cost_scaling: float = 0.0
+
+    def harm_weight(self, difficulty: float, players: int) -> float:
+        """How much likelier a harmful event is to come up early than a harmless one."""
+        return math.exp(
+            self.difficulty_step * (difficulty - 5) + self.player_scaling * (players - 4)
+        )
 
 
 @dataclass(frozen=True)
@@ -162,6 +184,17 @@ class Scenario:
 
     def perk(self, perk_id: str | None) -> PerkDef | None:
         return None if perk_id is None else self._perks[perk_id]
+
+    def cost(
+        self, project_id: str, players: int, difficulty: float
+    ) -> tuple[Requirement, ...]:
+        """A project's requirements for this game (see Settings.cost_scaling)."""
+        s = self.settings
+        factor = 1 + s.cost_step * (difficulty - 5) + s.cost_scaling * difficulty * (players - 4)
+        return tuple(
+            Requirement(r.tag, max(1, math.floor(r.count * factor + 0.5)))
+            for r in self.project(project_id).requires
+        )
 
     def category(self, category_id: str) -> CategoryDef:
         return self._categories.get(category_id) or CategoryDef(category_id, category_id.title())

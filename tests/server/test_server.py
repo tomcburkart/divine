@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -89,6 +90,14 @@ def test_leader_who_leaves_hands_over():
     assert room.game.history[-1][0] == a  # recorded as a normal action, so replay works
 
 
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    # As a context manager, the TestClient runs every socket on one event loop, like the
+    # real server; otherwise each socket gets its own thread and broadcasts can get lost.
+    with TestClient(create_app()) as c:
+        yield c
+
+
 def recv_until(ws: WebSocketTestSession, kind: str) -> dict[str, Any]:
     msg = ws.receive_json()
     while msg["type"] != kind:
@@ -101,8 +110,7 @@ def join(ws: WebSocketTestSession, name: str, player_id: str | None = None) -> s
     return str(recv_until(ws, "player_joined")["you"])
 
 
-def test_two_clients_play():
-    client = TestClient(create_app())
+def test_two_clients_play(client: TestClient):
     room = client.post("/api/rooms").json()["room_id"]
     with (
         client.websocket_connect(f"/ws/{room}") as a,
@@ -110,11 +118,15 @@ def test_two_clients_play():
     ):
         ida = join(a, "Ann")
         join(b, "Bo")
+        b.send_json({"type": "set_difficulty", "difficulty": 9})
+        assert "leader" in recv_until(b, "error")["message"]
+        a.send_json({"type": "set_difficulty", "difficulty": 8})
+        assert recv_until(b, "player_joined")["difficulty"] == 8
         a.send_json({"type": "ready"})
         b.send_json({"type": "ready"})
         for ws in (a, b):
             msg = recv_until(ws, "game_state")
-        assert msg["view"]["phase"] == "choose"
+        assert msg["view"]["phase"] == "choose" and msg["view"]["difficulty"] == 8
         for ws, slot in ((a, 0), (b, 1)):
             choose = {"type": "ChooseCharacter", "slot": slot}
             ws.send_json({"type": "player_action", "action": choose})
@@ -136,8 +148,7 @@ def test_two_clients_play():
         assert "seed" not in msg["view"] and "rng_state" not in msg["view"]
 
 
-def test_rejoin_takes_a_free_seat():
-    client = TestClient(create_app())
+def test_rejoin_takes_a_free_seat(client: TestClient):
     room = client.post("/api/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room}") as a:
         join(a, "Ann")
@@ -155,16 +166,31 @@ def test_rejoin_takes_a_free_seat():
             assert recv_until(c, "game_state")["view"]["you"] == idb
 
 
-def test_invalid_action_error():
-    client = TestClient(create_app())
+def test_invalid_action_error(client: TestClient):
     room = client.post("/api/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room}") as a:
         a.send_json({"type": "player_action", "action": {"type": "EndEvening"}})
         assert a.receive_json()["type"] == "error"
 
 
-def test_theme_images_are_served():
-    client = TestClient(create_app())
+def test_theme_images_are_served(client: TestClient):
     response = client.get("/assets/events/storm.webp")
     assert response.status_code == 200 and response.content[:4] == b"RIFF"
     assert client.get("/api/scenario").json()["id"] == "exile"
+
+
+def test_leader_sets_difficulty_before_the_start():
+    room = GameRoom("ROOM", seed=1)
+    a, b = room.join("Ann").id, room.join("Bo").id
+    with pytest.raises(RoomError, match="only the leader"):
+        room.set_difficulty(b, 3)
+    for bad in (11, "hard", True):
+        with pytest.raises(RoomError):
+            room.set_difficulty(a, bad)
+    room.set_difficulty(a, 7.25)
+    assert room.difficulty_level == 7.2
+    room.set_ready(a)
+    room.set_ready(b)
+    assert room.game is not None and room.game.state.difficulty == 7.2
+    with pytest.raises(RoomError, match="started"):
+        room.set_difficulty(a, 1)

@@ -14,6 +14,15 @@ No networking, HTTP, UI or database imports. Transition model:
 state. `Game` is a thin facade: `legal_actions(pid)`, `step(pid, action)`, `observe(pid)`,
 `replay(...)`, `from_state(...)`.
 
+- **Difficulty** (0–10, `GameState.difficulty`, chosen before the game; the scenario's
+  `settings.difficulty` is the default). `new_game` and the event reshuffle use
+  `GameRNG.weighted_shuffled`: harmful events get the weight `Settings.harm_weight` =
+  `exp(difficulty_step × (d − 5) + player_scaling × (players − 4))`, all others 1,
+  so harder games and bigger groups meet bad nights earlier. The deck still holds every card
+  once per copy. The first harmless event is then moved to the top: night 1 never hurts.
+  Project costs are `Scenario.cost(project, players, difficulty)`: each requirement times
+  `1 + cost_step × (d − 5) + cost_scaling × d × (players − 4)`, rounded, at least 1. Rules
+  (`_needed`) and views use these scaled costs; `ProjectDef.requires` is the base cost.
 - **Choosing** (`Phase.CHOOSE`, once, before night 1). `new_game` shuffles the perk ids
   into `GameState.characters`, one face-down card per slot, with perks repeated if there are
   more players than perks.
@@ -29,8 +38,12 @@ state. `Game` is a thin facade: `legal_actions(pid)`, `step(pid, action)`, `obse
     - An event affects every god, one random god, or the god with the least faith
       (`EventDef.target`).
     - If a built project protects the event's category (or `"any"`), only the harmful part
-      (faith loss, card loss) is cancelled. Reusable protection is used before single-use
-      protection, and a single-use project is removed once it has protected.
+      (faith loss, card loss) is cancelled. A project with `shelters = n` keeps the harm
+      from at most `n` of the event's targets, the weakest first, and several projects add
+      up (`_shelter`). Reusable protection is used before single-use protection, and a
+      single-use project is removed once it has sheltered anyone.
+    - A perk with `uses = n` works `n` times per game; `Player.perk_used` counts them, and
+      views send `uses_left`.
     - What happened is recorded in `GameState.night_report` for the night screen.
   - **Day**: commit-then-reveal. Each non-mortal god submits `Sacrifice(n)` into
     `Player.plan`. Other players see only a "locked in" flag, and a plan can't be changed.
@@ -93,10 +106,10 @@ engine types from `engine/scenario.py` (`CardDef`, `EventDef`, `ProjectDef`, `Pe
 Effects are typed fields, not code:
 - **events:** `target` (`all`/`random`/`weakest`), `faith`, `draw`, `lose_cards`, and a
   `category` for protection
-- **projects:** `cost`, `protects` (categories or `any`), `single_use`, `gather_bonus`,
-  `nightly_faith`
+- **projects:** `cost`, `protects` (categories or `any`), `shelters`, `single_use`,
+  `gather_bonus`, `nightly_faith`
 - **perks:** `extra_draw` (optionally limited by `extra_draw_min`/`extra_draw_max` faith
-  sacrificed), `event_shield`, `consume_bonus`
+  sacrificed), `event_shield`, `consume_bonus`, `uses`
 
 The rules text players see ("One random god loses 2 faith.") is generated in `views.py` from
 these fields. Scenario files only contain names, flavour, stories and icons, so the text can
@@ -120,20 +133,40 @@ views send image paths relative to it.
 
 ## Agents
 
-`PlayerAgent.act(observation, legal_actions) -> Action`. `RandomAgent` is included, and
-`divine.simulate.play_game` runs agents round-robin with no server. (Balance simulation is
-not yet adapted to the new rules.)
+`PlayerAgent.act(observation, legal_actions) -> Action | None`, where `None` passes until the
+state changes. `divine.simulate.play_game` runs agents round-robin with no server; once
+everyone has passed, the leader moves the game on (`Begin`, `EndNight`, `EndEvening`).
+
+- `RandomAgent` picks any legal action except `EndGame` and `SetLeader`.
+- `ScriptedAgent` (`agents/scripted.py`) plays a deterministic `Strategy`: `idle` (never
+  gathers or builds), `hoarder` (gathers with the faith above a reserve of 2, never
+  pledges), `investor` (gathers down to 1 faith, pledges everything it can) and `steward`
+  (the strongest: an investor that values protection by the deaths it prevents, gathers
+  for the most cards per faith and feeds the gods whose perk makes food restore more).
+  `"investor:2"` sets another reserve, `"investor:lethal=3:efficient=1"` any other field.
+  An agent never gives the same food card away twice, so gifts can't bounce forever. All scripted gods share team conventions: revive mortals with
+  relics, pool relics, take all loot, feed teammates in danger, hoarders hand building
+  materials to builders, and the leader starts the most useful project the team can afford.
+  They read only their own observation, the scenario and the team's strategies.
+- **Balance benchmark:** `divine simulate --players 2,4,6 --team idle --team steward
+  --difficulty 6` prints the share of games won, the gods mortal at the end and the
+  projects built for each team and player count (`simulate.benchmark`, in parallel
+  processes; games that hit the step limit are reported as timed out). A team lists
+  strategies seated in turn. Results, the difficulty calibration and the tuning history are
+  in `docs/balance.md`.
 
 ## Server (`divine.server`)
 
 Server-authoritative. `app.py` only translates messages to `GameRoom` calls and broadcasts
 each player their own `state_view`; no rules live there.
 
-- **Protocol** (`protocol.py`): versioned JSON messages, `"v": 2`.
-  - Client to server: `join_game {name, player_id?}`, `ready`, `player_action {action}`,
-    `leave_game`.
-  - Server to client: `player_joined`, `player_left`, `game_started`,
-    `game_state {view, legal_actions, seats}`, `error`.
+- **Protocol** (`protocol.py`): versioned JSON messages, `"v": 3`.
+  - Client to server: `join_game {name, player_id?}`, `ready`,
+    `set_difficulty {difficulty}` (only the first seat, only before the start),
+    `player_action {action}`, `leave_game`.
+  - Server to client: `player_joined` (sent for every lobby change, with `players` and
+    `difficulty`), `player_left`, `game_started`, `game_state {view, legal_actions, seats}`,
+    `error`.
 - **Rooms** (`rooms.py`): in memory, with no persistence. Room players are the seats, in
   join order. The first to join is seat 0, and therefore the initial leader.
 - **Seats.** After the start no new seats can be added. A disconnected seat is free, and

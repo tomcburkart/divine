@@ -30,7 +30,7 @@ from .entities import Card, Gathering, Player, Project
 from .entities import Pledge as PledgeEntry
 from .rng import GameRNG
 from .scenario import ANY_CATEGORY, CardKind, EventDef, PerkDef, Scenario, Target
-from .state import MAX_PLAYERS, GameState, Phase, Status
+from .state import MAX_DIFFICULTY, MAX_PLAYERS, MIN_DIFFICULTY, GameState, Phase, Status
 
 
 class InvalidAction(ValueError):
@@ -63,7 +63,23 @@ def _find(cards: tuple[Card, ...], uid: int) -> Card:
 
 
 def _perk(scenario: Scenario, player: Player) -> PerkDef | None:
-    return scenario.perk(player.perk)
+    """The god's perk, or None once its limited uses are spent."""
+    perk = scenario.perk(player.perk)
+    if perk is not None and perk.uses is not None and player.perk_used >= perk.uses:
+        return None
+    return perk
+
+
+def _use_perk(scenario: Scenario, state: GameState, player_id: str) -> GameState:
+    """Count one use of the god's perk; a limited perk says when it is used up."""
+    p = _get(state, player_id)
+    perk = scenario.perk(p.perk)
+    if perk is None or perk.uses is None:
+        return state
+    state = _put(state, replace(p, perk_used=p.perk_used + 1))
+    if p.perk_used + 1 >= perk.uses:
+        state = _log(state, f"{p.name} has used up the powers of the {perk.name}.")
+    return state
 
 
 def describe(scenario: Scenario, card: Card) -> str:
@@ -86,11 +102,24 @@ def _draw(state: GameState, rng: GameRNG) -> tuple[GameState, Card | None]:
     return replace(state, deck=state.deck[1:]), state.deck[0]
 
 
-def _draw_event(state: GameState, rng: GameRNG) -> tuple[GameState, str | None]:
+def _shuffle_events(
+    scenario: Scenario, event_ids: list[str], difficulty: float, players: int, rng: GameRNG
+) -> tuple[str, ...]:
+    """Shuffle the event deck; the difficulty brings harmful events nearer the top."""
+    weight = scenario.settings.harm_weight(difficulty, players)
+    weights = [weight if scenario.event(e).harmful else 1.0 for e in event_ids]
+    return tuple(rng.weighted_shuffled(event_ids, weights))
+
+
+def _draw_event(
+    scenario: Scenario, state: GameState, rng: GameRNG
+) -> tuple[GameState, str | None]:
     if not state.event_deck:
         if not state.event_discard:
             return state, None
-        reshuffled = tuple(rng.shuffled(state.event_discard))
+        reshuffled = _shuffle_events(
+            scenario, list(state.event_discard), state.difficulty, len(state.players), rng
+        )
         state = replace(state, event_deck=reshuffled, event_discard=())
     event_id = state.event_deck[0]
     return replace(
@@ -135,9 +164,10 @@ def _check_over(state: GameState) -> GameState:
     return state
 
 
-def _needed(scenario: Scenario, project: Project) -> Counter[str]:
+def _needed(scenario: Scenario, state: GameState, project: Project) -> Counter[str]:
     """Remaining requirement counts per resource tag."""
-    need = Counter({r.tag: r.count for r in scenario.project(project.def_id).requires})
+    cost = scenario.cost(project.def_id, len(state.players), state.difficulty)
+    need = Counter({r.tag: r.count for r in cost})
     for pledge in project.pledges:
         tag = scenario.card(pledge.card.def_id).provides
         if tag is not None:
@@ -157,8 +187,16 @@ def _abandon(scenario: Scenario, state: GameState) -> GameState:
 # --- Setup ---------------------------------------------------------------------------------
 
 
-def new_game(scenario: Scenario, players: list[tuple[str, str]], seed: int) -> GameState:
+def new_game(
+    scenario: Scenario,
+    players: list[tuple[str, str]],
+    seed: int,
+    difficulty: float | None = None,
+) -> GameState:
     """Shuffle the decks and lay out the face-down character cards (perks) to choose from.
+
+    ``difficulty`` (0-10, default from the scenario settings) makes harmful night events
+    come up more often; see ``Settings.harm_weight``.
 
     There is at least one character card per player; with more players than perks, perks
     repeat. A scenario without perks skips choosing and goes straight to the first night.
@@ -169,10 +207,17 @@ def new_game(scenario: Scenario, players: list[tuple[str, str]], seed: int) -> G
         raise ValueError(f"at most {MAX_PLAYERS} players")
     if len({pid for pid, _ in players}) != len(players):
         raise ValueError("duplicate player ids")
+    difficulty = scenario.settings.difficulty if difficulty is None else float(difficulty)
+    if not MIN_DIFFICULTY <= difficulty <= MAX_DIFFICULTY:
+        raise ValueError(f"difficulty must be between {MIN_DIFFICULTY} and {MAX_DIFFICULTY}")
     rng = GameRNG(seed)
     cards = [d.id for d in scenario.cards for _ in range(d.copies)]
     deck = tuple(rng.shuffled([Card(uid, def_id) for uid, def_id in enumerate(cards)]))
-    events = tuple(rng.shuffled([e.id for e in scenario.events for _ in range(e.copies)]))
+    event_ids = [e.id for e in scenario.events for _ in range(e.copies)]
+    events = _shuffle_events(scenario, event_ids, difficulty, len(players), rng)
+    # The first night is never harmful: nobody should lose before playing a single day.
+    gentle = next((i for i, e in enumerate(events) if not scenario.event(e).harmful), 0)
+    events = (events[gentle], *events[:gentle], *events[gentle + 1 :])
     perks = [p.id for p in scenario.perks]
     slots = max(len(perks), len(players)) if perks else 0
     characters = tuple(rng.shuffled([perks[i % len(perks)] for i in range(slots)]))
@@ -184,6 +229,7 @@ def new_game(scenario: Scenario, players: list[tuple[str, str]], seed: int) -> G
         players=tuple(Player(pid, name, faith) for pid, name in players),
         leader_id=players[0][0],
         characters=characters,
+        difficulty=difficulty,
         deck=deck,
         event_deck=events,
         phase=Phase.CHOOSE,
@@ -210,21 +256,47 @@ def _night(scenario: Scenario, state: GameState, rng: GameRNG) -> GameState:
             state = _report(state, f"The {project.name} restores {project.nightly_faith} faith.")
             for p in state.players:
                 state = _change_faith(scenario, state, p.id, project.nightly_faith)
-    state, event_id = _draw_event(state, rng)
+    state, event_id = _draw_event(scenario, state, rng)
     if event_id is not None:
         state = _apply_event(scenario, state, scenario.event(event_id), rng)
     players = tuple(replace(p, plan=None) for p in state.players)
     return _check_over(replace(state, players=players, phase=Phase.NIGHT, last_event=event_id))
 
 
-def _protector(scenario: Scenario, state: GameState, category: str) -> str | None:
-    """A built project guarding this category; reusable ones are preferred over single-use."""
-    guards = [
-        pid
-        for pid in state.completed_projects
-        if {category, ANY_CATEGORY} & set(scenario.project(pid).protects)
-    ]
-    return min(guards, key=lambda pid: scenario.project(pid).single_use, default=None)
+def _shelter(
+    scenario: Scenario, state: GameState, event: EventDef, targets: list[str]
+) -> tuple[GameState, set[str]]:
+    """Built projects guarding the event's category shelter its targets from the harm, the
+    weakest first (earliest seat on ties). Reusable projects go first; a single-use one is
+    used up once it has sheltered anyone. Several projects add up."""
+    if not event.harmful:
+        return state, set()
+    guards = sorted(
+        (
+            pid
+            for pid in state.completed_projects
+            if {event.category, ANY_CATEGORY} & set(scenario.project(pid).protects)
+        ),
+        key=lambda pid: scenario.project(pid).single_use,
+    )
+    waiting = sorted((_get(state, pid) for pid in targets), key=lambda p: p.faith)
+    alive = sum(not p.mortal for p in state.players)
+    covered: set[str] = set()
+    for guard in guards:
+        if not waiting:
+            break
+        project = scenario.project(guard)
+        room = len(waiting) if project.shelters is None else project.shelters
+        inside, waiting = waiting[:room], waiting[room:]
+        covered |= {p.id for p in inside}
+        who = "everyone" if len(inside) == alive > 1 else ", ".join(p.name for p in inside)
+        if project.single_use:
+            built = tuple(p for p in state.completed_projects if p != guard)
+            state = replace(state, completed_projects=built)
+            state = _report(state, f"The {project.name} protected {who}, and was used up.")
+        else:
+            state = _report(state, f"The {project.name} protected {who}.")
+    return state, covered
 
 
 def _targets(state: GameState, event: EventDef, rng: GameRNG) -> list[str]:
@@ -242,23 +314,22 @@ def _targets(state: GameState, event: EventDef, rng: GameRNG) -> list[str]:
 
 def _apply_event(scenario: Scenario, state: GameState, event: EventDef, rng: GameRNG) -> GameState:
     state = _log(state, f"Event: {event.name}.")
-    protected = False
-    if event.harmful and (guard := _protector(scenario, state, event.category)) is not None:
-        protected = True
-        project = scenario.project(guard)
-        if project.single_use:
-            built = tuple(p for p in state.completed_projects if p != guard)
-            state = replace(state, completed_projects=built)
-            state = _report(state, f"The {project.name} protected everyone, and was used up.")
-        else:
-            state = _report(state, f"The {project.name} protected everyone.")
-    for pid in _targets(state, event, rng):
+    targets = _targets(state, event, rng)
+    state, covered = _shelter(scenario, state, event, targets)
+    for pid in targets:
         before = _get(state, pid)
+        protected = pid in covered
         delta = event.faith
         perk = _perk(scenario, before)
-        if delta < 0:
-            delta = 0 if protected else min(0, delta + (perk.event_shield if perk else 0))
+        shield = 0
+        if delta < 0 and protected:
+            delta = 0
+        elif delta < 0 and perk is not None:
+            shield = min(perk.event_shield, -delta)
+            delta += shield
         state = _change_faith(scenario, state, pid, delta)
+        if shield:
+            state = _use_perk(scenario, state, pid)
         after = _get(state, pid)
         if after.faith < before.faith:
             state = _report(state, f"{after.name} lost {before.faith - after.faith} faith.")
@@ -312,13 +383,16 @@ def _resolve_day(scenario: Scenario, state: GameState, rng: GameRNG) -> GameStat
             results.append(Gathering(pid, amount, fell=True))
             continue
         perk = _perk(scenario, p)
+        extra = perk.draw_bonus(amount) if perk else 0
         found: list[Card] = []
-        for _ in range(amount + (perk.draw_bonus(amount) if perk else 0) + bonus):
+        for _ in range(amount + extra + bonus):
             state, card = _draw(state, rng)
             if card is None:
                 break
             found.append(card)
         state = _give(state, pid, found)
+        if extra:
+            state = _use_perk(scenario, state, pid)
         state = _log(state, f"{p.name} found {_describe_all(scenario, found)}.")
         results.append(Gathering(pid, amount, tuple(found)))
     used = [pid for pid in boosts if scenario.project(pid).single_use]
@@ -354,7 +428,7 @@ def legal_actions(scenario: Scenario, state: GameState, player_id: str) -> list[
         if me.plan is None:
             actions.extend(Sacrifice(n) for n in range(me.faith + 1))
     else:
-        needed = _needed(scenario, state.project) if state.project else Counter[str]()
+        needed = _needed(scenario, state, state.project) if state.project else Counter[str]()
         for card in me.hand:
             d = scenario.card(card.def_id)
             if d.kind is CardKind.CONSUMABLE:
@@ -421,12 +495,15 @@ def apply_action(
         case Consume(card=uid):
             card = _find(me.hand, uid)
             perk = _perk(scenario, me)
-            gain = scenario.card(card.def_id).faith + (perk.consume_bonus if perk else 0)
+            bonus = perk.consume_bonus if perk else 0
+            gain = scenario.card(card.def_id).faith + bonus
             state = _put(state, replace(me, hand=_without(me.hand, uid)))
             state = replace(state, discard=(*state.discard, card))
             state = _change_faith(scenario, state, me.id, gain)
             name = scenario.card(card.def_id).name
             state = _log(state, f"{me.name} consumed {name} (+{gain} faith).")
+            if bonus:
+                state = _use_perk(scenario, state, me.id)
         case TakeLoot(card=uid):
             card = _find(state.loot, uid)
             state = _give(replace(state, loot=_without(state.loot, uid)), me.id, [card])
@@ -444,7 +521,7 @@ def apply_action(
             name = scenario.project(project.def_id).name
             card_name = scenario.card(card.def_id).name
             state = _log(state, f"{me.name} pledged {card_name} to the {name}.")
-            if not _needed(scenario, project):
+            if not _needed(scenario, state, project):
                 state = replace(
                     state,
                     project=None,

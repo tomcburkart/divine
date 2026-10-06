@@ -46,6 +46,7 @@ class Player:
     hand: tuple[Card, ...] = ()
     plan: int | None = None  # faith locked in for today's gathering; hidden from others
     character: int | None = None  # the character card (slot) this god flipped
+    perk_used: int = 0  # times the perk has worked (matters for perks with limited uses)
 
     @property
     def mortal(self) -> bool:

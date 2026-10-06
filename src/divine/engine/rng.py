@@ -25,3 +25,10 @@ class GameRNG:
         out = list(items)
         self._random.shuffle(out)
         return out
+
+    def weighted_shuffled[T](self, items: Sequence[T], weights: Sequence[float]) -> list[T]:
+        """Shuffle so that an item with twice the weight is twice as likely to come first
+        (Efraimidis-Spirakis sampling without replacement). Weights must be positive."""
+        keys = [self._random.random() ** (1 / w) for w in weights]
+        order = sorted(range(len(items)), key=lambda i: -keys[i])
+        return [items[i] for i in order]

@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import argparse
 import socket
-from collections import Counter
 from typing import Any
 
-from ..agents import RandomAgent
 from ..engine import Game, InvalidAction, Scenario, action_to_dict
 from ..scenarios import resolve
-from ..simulate import play_game
+from ..simulate import benchmark
 
 
 def _lan_ip() -> str:
@@ -22,14 +20,28 @@ def _lan_ip() -> str:
         return "127.0.0.1"
 
 
-def cmd_simulate(scenario: Scenario, games: int, players: int, seed: int) -> None:
-    results: Counter[str] = Counter()
-    for i in range(games):
-        roster = [(f"p{n}", f"P{n}") for n in range(players)]
-        game = Game(roster, scenario, seed=seed + i)
-        agents = {pid: RandomAgent(seed + i * 100 + n) for n, (pid, _) in enumerate(roster)}
-        results[str(play_game(game, agents).state.status)] += 1
-    print(dict(results))
+def cmd_simulate(
+    scenario: Scenario,
+    games: int,
+    players: list[int],
+    teams: list[str],
+    seed: int,
+    difficulty: float | None,
+) -> None:
+    """One row per team, one column per player count: share of games won and more."""
+    level = scenario.settings.difficulty if difficulty is None else difficulty
+    print(
+        f"{scenario.name}, difficulty {level:g}: {games} games per cell "
+        "(won, gods mortal at the end, built)"
+    )
+    width = max(len(t) for t in teams)
+    print(" " * width + "".join(f" | {n} players".ljust(34) for n in players))
+    for team in teams:
+        cells = [
+            benchmark(scenario, team.split(","), n, games, seed, difficulty=difficulty)
+            for n in players
+        ]
+        print(team.ljust(width) + "".join(f" | {c}".ljust(34) for c in cells))
 
 
 def _card(c: dict[str, Any]) -> str:
@@ -87,10 +99,17 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("play")
     p.add_argument("--players", type=int, default=2)
     p.add_argument("--seed", type=int, default=0)
-    s = sub.add_parser("simulate")
+    s = sub.add_parser("simulate", help="benchmark teams of scripted strategies")
     s.add_argument("--games", type=int, default=1000)
-    s.add_argument("--players", type=int, default=2)
+    s.add_argument("--players", default="2,4,6", help="comma-separated player counts")
+    s.add_argument(
+        "--team",
+        action="append",
+        help="comma-separated strategies seated in turn (random, idle, hoarder, investor; "
+        "e.g. investor:2 for a reserve of 2); repeat for more teams",
+    )
     s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--difficulty", type=float, help="0-10; default: the scenario's")
     v = sub.add_parser("server")
     v.add_argument("--host", default="0.0.0.0")
     v.add_argument("--port", type=int, default=8000)
@@ -100,7 +119,9 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "play":
         cmd_play(scenario, a.players, a.seed)
     elif a.cmd == "simulate":
-        cmd_simulate(scenario, a.games, a.players, a.seed)
+        teams = a.team or ["random", "idle", "hoarder", "investor", "steward"]
+        players = [int(n) for n in a.players.split(",")]
+        cmd_simulate(scenario, a.games, players, teams, a.seed, a.difficulty)
     else:
         cmd_server(scenario, a.host, a.port)
 

@@ -134,7 +134,7 @@ def _parse(data: dict[str, Any], asset_dir: Path | None) -> Scenario:
         fields = _pick(
             p,
             {"id", "name", "cost", "protects", "single_use", "gather_bonus", "nightly_faith",
-             "flavor", "icon"},
+             "shelters", "flavor", "icon"},
             "project",
         )
         cost = fields.pop("cost", {})
@@ -145,6 +145,8 @@ def _parse(data: dict[str, Any], asset_dir: Path | None) -> Scenario:
         for cat in protects:
             if cat != ANY_CATEGORY and cat not in known_categories:
                 raise ScenarioError(f"project {p['id']!r}: protects unknown category {cat!r}")
+        if fields.get("shelters", 1) < 1:
+            raise ScenarioError(f"project {p['id']!r}: shelters must be at least 1")
         requires = tuple(Requirement(tag, n) for tag, n in cost.items())
         projects.append(ProjectDef(requires=requires, protects=protects, **fields))
 
@@ -152,7 +154,7 @@ def _parse(data: dict[str, Any], asset_dir: Path | None) -> Scenario:
         PerkDef(**_pick(
             p,
             {"id", "name", "nickname", "flavor", "extra_draw", "extra_draw_min", "extra_draw_max",
-             "event_shield", "consume_bonus", "image"},
+             "event_shield", "consume_bonus", "uses", "image"},
             "perk",
         ))
         for p in _items(data, "perks", asset_dir)

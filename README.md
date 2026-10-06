@@ -26,7 +26,7 @@ uv run ruff check . && uv run mypy
 
 ```bash
 uv run divine server            # local multiplayer server on 0.0.0.0:8000
-uv run divine simulate --games 1000
+uv run divine simulate --games 1000   # balance benchmark of scripted teams
 uv run divine play              # terminal hot-seat
 ```
 

@@ -8,6 +8,8 @@ from enum import StrEnum
 from .entities import Card, Gathering, Player, Project
 
 MAX_PLAYERS = 8
+MIN_DIFFICULTY = 0.0
+MAX_DIFFICULTY = 10.0
 
 
 class Phase(StrEnum):
@@ -36,6 +38,7 @@ class GameState:
     players: tuple[Player, ...]  # seat order; seats never change after the game starts
     leader_id: str
     characters: tuple[str, ...] = ()  # perk id behind each face-down character card
+    difficulty: float = 5.0  # 0-10, chosen before the game (see Settings.harm_weight)
     day: int = 1
     phase: Phase = Phase.DAY
     status: Status = Status.IN_PROGRESS

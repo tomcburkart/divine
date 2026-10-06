@@ -21,10 +21,12 @@ from .rng import GameRNG
 from .rules import InvalidAction
 from .scenario import Scenario
 from .serialization import action_from_dict, action_to_dict, state_from_dict, state_to_dict
-from .state import MAX_PLAYERS, GameState, Phase, Status
+from .state import MAX_DIFFICULTY, MAX_PLAYERS, MIN_DIFFICULTY, GameState, Phase, Status
 
 __all__ = [
+    "MAX_DIFFICULTY",
     "MAX_PLAYERS",
+    "MIN_DIFFICULTY",
     "AbandonProject",
     "Action",
     "Apotheosis",

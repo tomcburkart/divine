@@ -83,6 +83,12 @@ name = "Perk: extra draw with exactly 1"
 extra_draw = 1
 extra_draw_max = 1
 
+[[perks]]
+id = "lucky_once"
+name = "Perk: event shield, once"
+event_shield = 1
+uses = 1
+
 [[projects]]
 id = "shelter"
 name = "Shelter"
@@ -114,6 +120,13 @@ name = "Bridge"
 cost = { res_a = 1, res_c = 1 }
 gather_bonus = 1
 single_use = true
+
+[[projects]]
+id = "hut"
+name = "Hut"
+cost = { res_a = 1 }
+protects = ["weather"]
+shelters = 1
 
 [[events]]
 id = "calm"

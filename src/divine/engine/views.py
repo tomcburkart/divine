@@ -80,7 +80,12 @@ def project_effect(scenario: Scenario, p: ProjectDef) -> str:
         else:
             names = [scenario.category(c).name.lower() for c in p.protects]
             what = f"harmful {_join(names)} events"
-        parts.append(f"Protects everyone from {what}" + (" once." if p.single_use else "."))
+        who = (
+            "everyone"
+            if p.shelters is None
+            else f"{_plural(p.shelters, 'god')} (the weakest first)"
+        )
+        parts.append(f"Protects {who} from {what}" + (" once." if p.single_use else "."))
     if p.gather_bonus:
         when = "at the next gathering" if p.single_use else "whenever they gather"
         parts.append(f"Every god finds {_plural(p.gather_bonus, 'extra card')} {when}.")
@@ -102,6 +107,9 @@ def perk_effect(p: PerkDef) -> str:
         parts.append(f"Lose {p.event_shield} less faith to night events.")
     if p.consume_bonus:
         parts.append(f"Consumables restore {p.consume_bonus} extra faith.")
+    if p.uses is not None:
+        times = {1: "once", 2: "twice"}.get(p.uses, f"{p.uses} times")
+        parts.append(f"Works only {times}.")
     return " ".join(parts)
 
 
@@ -146,19 +154,25 @@ def _perk_view(perk: PerkDef | None) -> dict[str, Any] | None:
 
 def _player_view(scenario: Scenario, p: Player, viewer: str) -> dict[str, Any]:
     mine = p.id == viewer
+    perk = scenario.perk(p.perk)
+    perk_view = _perk_view(perk)
+    if perk_view is not None and perk is not None and perk.uses is not None:
+        perk_view["uses_left"] = max(0, perk.uses - p.perk_used)
     return {
         "id": p.id,
         "name": p.name,
         "faith": p.faith,
         "mortal": p.mortal,
-        "perk": _perk_view(scenario.perk(p.perk)),
+        "perk": perk_view,
         "hand": [_held_card(scenario, c, mine) for c in p.hand],
         "locked_in": p.plan is not None,
         "plan": p.plan if mine else None,
     }
 
 
-def _requirements(scenario: Scenario, p: ProjectDef, pledged: dict[str, int]) -> list[Any]:
+def _requirements(
+    scenario: Scenario, p: ProjectDef, pledged: dict[str, int], state: GameState
+) -> list[Any]:
     icons = {c.provides: c.icon for c in scenario.cards if c.provides}
     return [
         {
@@ -168,7 +182,7 @@ def _requirements(scenario: Scenario, p: ProjectDef, pledged: dict[str, int]) ->
             "count": r.count,
             "pledged": pledged.get(r.tag, 0),
         }
-        for r in p.requires
+        for r in scenario.cost(p.id, len(state.players), state.difficulty)
     ]
 
 
@@ -180,7 +194,7 @@ def _project_def_view(scenario: Scenario, p: ProjectDef, state: GameState) -> di
         "flavor": p.flavor,
         "effect": project_effect(scenario, p),
         "single_use": p.single_use,
-        "requires": _requirements(scenario, p, {}),
+        "requires": _requirements(scenario, p, {}, state),
         "completed": p.id in state.completed_projects,
     }
 
@@ -209,7 +223,7 @@ def player_view(scenario: Scenario, state: GameState, viewer: str) -> dict[str, 
                 pledged[tag] = pledged.get(tag, 0) + 1
         project = {
             **_project_def_view(scenario, d, state),
-            "requires": _requirements(scenario, d, pledged),
+            "requires": _requirements(scenario, d, pledged, state),
             "pledges": [
                 {"player_id": pl.player_id, "card": card_view(scenario, pl.card)}
                 for pl in state.project.pledges
@@ -227,6 +241,7 @@ def player_view(scenario: Scenario, state: GameState, viewer: str) -> dict[str, 
         },
         "day": state.day,
         "days": s.days,
+        "difficulty": state.difficulty,
         "max_faith": s.max_faith,
         "relics_per_apotheosis": s.relics_per_apotheosis,
         "phase": str(state.phase),

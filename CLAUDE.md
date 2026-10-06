@@ -30,7 +30,8 @@ uv run pytest tests/engine -k replay      # single test
 uv run ruff check . && uv run mypy        # lint + strict type check (mypy covers src/ only)
 uv run divine server                      # LAN server on 0.0.0.0:8000, prints phone URL
 uv run divine play --players 2            # terminal hot-seat
-uv run divine simulate --games 1000 --players 4   # RandomAgent outcomes (not balance-tuned)
+uv run divine simulate --games 1000 --players 2,4,6 --team idle --team steward --difficulty 6
+                                          # balance benchmark (see docs/balance.md)
 cd web && npm install && npm run build    # recompile web/src/main.ts -> web/static/main.js
 ```
 
@@ -72,8 +73,13 @@ cli/, simulate.py, agents/
   **The shared log goes to everyone, so never name a private card in a log line**: use
   `rules.describe`.
 - **Cards are conserved**: they only move between deck, hands, pledges, loot and discard.
-- **Agents** implement `PlayerAgent.act(observation, legal_actions) -> Action`
-  (`agents/__init__.py`); `simulate.play_game` runs them with no server.
+- **Agents** implement `PlayerAgent.act(observation, legal_actions) -> Action | None`
+  (`agents/__init__.py`; None passes); `simulate.play_game` runs them with no server.
+  Deterministic strategies (`idle`, `hoarder`, `investor`, `steward`) live in
+  `agents/scripted.py`. After changing content numbers or the difficulty settings, rerun the
+  benchmark and update `docs/balance.md`.
+- **Difficulty** (0–10, leader picks it in the lobby) only reorders the event deck
+  (`GameRNG.weighted_shuffled`, `Settings.harm_weight`); it scales with the player count.
 
 ### Server (`server/`)
 
@@ -84,11 +90,15 @@ cli/, simulate.py, agents/
   it by sending its `player_id`. `GameRoom._maintain()` runs after every change and acts for
   absent players through `Game.step` (so it is in the history): it hands leadership away from
   a free seat and locks in `Sacrifice(0)` for absent gods.
-- `protocol.py`: versioned messages (`"v": 2`). Client→server: `join_game`, `ready`,
-  `player_action`, `leave_game`. Server→client: `player_joined`, `player_left`,
+- `protocol.py`: versioned messages (`"v": 3`). Client→server: `join_game`, `ready`,
+  `set_difficulty` (first seat, before the start), `player_action`, `leave_game`.
+  Server→client: `player_joined` (also any lobby change, with `difficulty`), `player_left`,
   `game_started`, `game_state` (`{view, legal_actions, seats}`), `error`. If you change a
   message shape, bump the version in both `protocol.py` and `web/src/main.ts`.
 - The client renders whatever `legal_actions` the server sends; it never decides legality.
+- Websocket tests must use the `client` fixture (`with TestClient(app) as client`). Without
+  the `with`, every socket runs on its own thread and event loop, and broadcasts to the
+  other sockets get lost now and then, so tests hang at random.
 
 ### Web client (`web/`)
 

@@ -327,6 +327,29 @@ def test_protection_blocks_only_the_harmful_part():
     assert faith(g, "a") == 5
 
 
+def test_limited_perk_is_used_up():
+    g = make()
+    set_player(g, "a", perk="lucky_once")
+    night(g, "storm")
+    assert faith(g, "a") == 3 and faith(g, "b") == 2
+    assert any("used up" in line for line in g.state.log)
+    assert g.observe("a").view["players"][0]["perk"]["uses_left"] == 0
+    night(g, "storm")
+    assert faith(g, "a") == 2
+
+
+def test_shelter_protects_the_weakest_first():
+    g = make()
+    set_player(g, "a", faith=2)
+    night(g, "storm", completed_projects=("hut",))
+    assert (faith(g, "a"), faith(g, "b")) == (2, 2)
+    assert any("The Hut protected Ann." in line for line in g.state.night_report)
+    hut = next(p for p in g.observe("a").view["projects"] if p["id"] == "hut")
+    assert "1 god (the weakest first)" in hut["effect"]
+    g = night(make(), "storm", completed_projects=("hut", "tent"))  # shelters add up
+    assert (faith(g, "a"), faith(g, "b")) == (3, 3) and g.state.completed_projects == ("hut",)
+
+
 def test_random_target_hits_exactly_one_god():
     g = night(make(), "boar")
     assert sorted([faith(g, "a"), faith(g, "b")]) == [1, 3]
@@ -380,4 +403,47 @@ def test_choosing_characters_then_the_first_night():
 
 def test_more_players_than_characters_repeats_them():
     roster = [(str(i), str(i)) for i in range(6)]
-    assert len(Game(roster, S, seed=1).state.characters) == 6  # 4 perks, cycled
+    assert len(Game(roster, S, seed=1).state.characters) == 6  # 5 perks, cycled
+
+
+def test_difficulty_brings_harmful_events_forward():
+    def harmful_on_top(difficulty: float) -> int:
+        scenario = replace(S, settings=replace(S.settings, difficulty_step=1.0))
+        count = 0
+        for seed in range(40):
+            state = Game(ROSTER, scenario, seed, difficulty).state
+            count += sum(scenario.event(e).harmful for e in state.event_deck[:4])
+        return count
+
+    assert harmful_on_top(0) < harmful_on_top(5) < harmful_on_top(10)
+
+
+def test_difficulty_is_validated_stored_and_replayed():
+    with pytest.raises(ValueError):
+        Game(ROSTER, S, seed=1, difficulty=11)
+    g = Game(ROSTER, S, seed=1, difficulty=7.5)
+    assert g.state.difficulty == 7.5 and g.observe("a").view["difficulty"] == 7.5
+    assert Game(ROSTER, S, seed=1).state.difficulty == S.settings.difficulty
+    g.step("a", ChooseCharacter(0))
+    again = Game.replay(ROSTER, S, 1, g.history, difficulty=7.5)
+    assert again.state == g.state
+    assert state_from_dict(json.loads(json.dumps(state_to_dict(g.state)))) == g.state
+
+
+def test_first_night_is_never_harmful():
+    scenario = replace(S, settings=replace(S.settings, difficulty_step=1.0))
+    for seed in range(30):
+        first = Game(ROSTER, scenario, seed, difficulty=10).state.event_deck[0]
+        assert not scenario.event(first).harmful
+
+
+def test_project_costs_scale_with_difficulty_and_players():
+    scenario = replace(S, settings=replace(S.settings, cost_step=0.1, cost_scaling=0.05))
+    base = {r.tag: r.count for r in S.project("shelter").requires}  # res_a 3, res_b 2
+    assert {r.tag: r.count for r in scenario.cost("shelter", 4, 5)} == base
+    assert {r.tag: r.count for r in scenario.cost("shelter", 4, 10)} == {"res_a": 5, "res_b": 3}
+    assert {r.tag: r.count for r in scenario.cost("shelter", 8, 5)} == {"res_a": 6, "res_b": 4}
+    assert all(r.count >= 1 for r in scenario.cost("tent", 2, 0))
+    g = Game([(str(i), str(i)) for i in range(8)], scenario, seed=1, difficulty=5)
+    shelter = next(p for p in g.observe("0").view["projects"] if p["id"] == "shelter")
+    assert [r["count"] for r in shelter["requires"]] == [6, 4]

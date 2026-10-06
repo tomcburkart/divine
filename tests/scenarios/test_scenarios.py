@@ -38,6 +38,7 @@ def test_ids_are_derived_from_names():
     [
         ("events", {"category": "volcanoes"}, "unknown category"),
         ("projects", {"cost": {"stone": 1}}, "unknown resource"),
+        ("projects", {"shelters": 0}, "shelters must be"),
         ("projects", {"protects": ["volcanoes"]}, "unknown category"),
         ("projects", {"colour": "red"}, "unknown field"),
     ],

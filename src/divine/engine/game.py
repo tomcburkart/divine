@@ -21,10 +21,17 @@ class Observation:
 
 
 class Game:
-    def __init__(self, players: list[tuple[str, str]], scenario: Scenario, seed: int = 0) -> None:
-        """``players`` is a list of ``(player_id, display_name)`` in seat order."""
+    def __init__(
+        self,
+        players: list[tuple[str, str]],
+        scenario: Scenario,
+        seed: int = 0,
+        difficulty: float | None = None,
+    ) -> None:
+        """``players`` is a list of ``(player_id, display_name)`` in seat order;
+        ``difficulty`` (0-10) defaults to the scenario's."""
         self.scenario = scenario
-        self.state = rules.new_game(scenario, players, seed)
+        self.state = rules.new_game(scenario, players, seed, difficulty)
         self.history: list[tuple[str, Action]] = []
 
     @classmethod
@@ -60,8 +67,9 @@ class Game:
         scenario: Scenario,
         seed: int,
         actions: list[tuple[str, Action]],
+        difficulty: float | None = None,
     ) -> Game:
-        game = cls(players, scenario, seed)
+        game = cls(players, scenario, seed, difficulty)
         for pid, action in actions:
             game.step(pid, action)
         return game

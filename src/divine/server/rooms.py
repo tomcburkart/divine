@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..engine import (
+    MAX_DIFFICULTY,
     MAX_PLAYERS,
+    MIN_DIFFICULTY,
     ChooseCharacter,
     Game,
     InvalidAction,
@@ -39,6 +41,11 @@ class GameRoom:
     game: Game | None = None
     seed: int | None = None
     scenario: Scenario = DEFAULT
+    difficulty: float | None = None  # None: the scenario's default
+
+    @property
+    def difficulty_level(self) -> float:
+        return self.scenario.settings.difficulty if self.difficulty is None else self.difficulty
 
     @property
     def started(self) -> bool:
@@ -70,6 +77,18 @@ class GameRoom:
             else:
                 del self.players[player_id]
 
+    def set_difficulty(self, player_id: str, value: object) -> None:
+        """The leader (the first seat) picks the difficulty before the game starts."""
+        if self.started:
+            raise RoomError("the game has already started")
+        if not self.players or player_id != next(iter(self.players)):
+            raise RoomError("only the leader can set the difficulty")
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise RoomError("difficulty must be a number")
+        if not MIN_DIFFICULTY <= value <= MAX_DIFFICULTY:
+            raise RoomError(f"difficulty must be between {MIN_DIFFICULTY:g} and {MAX_DIFFICULTY:g}")
+        self.difficulty = round(float(value), 1)
+
     def set_ready(self, player_id: str) -> bool:
         """Mark ready; returns True if this started the game."""
         if player_id not in self.players:
@@ -80,6 +99,7 @@ class GameRoom:
                 [(p.id, p.name) for p in self.players.values()],
                 self.scenario,
                 seed=self.seed if self.seed is not None else 0,
+                difficulty=self.difficulty,
             )
             self._maintain()
             return True

@@ -24,6 +24,17 @@ start_faith = 3
 max_faith = 6
 relics_per_apotheosis = 3
 restored_faith = 3
+# Difficulty 0-10, picked by the leader in the lobby (this is the default; 7 is "Hard",
+# about 45-50% wins for a good team). Harmful night events are shuffled towards the top of
+# the event deck with the weight exp(difficulty_step * (d - 5) + player_scaling * (players - 4)),
+# and project costs are multiplied by
+# 1 + cost_step * (d - 5) + cost_scaling * d * (players - 4), rounded. So harder games and
+# bigger groups meet bad nights sooner and build less. Calibrated in docs/balance.md.
+difficulty = 7
+difficulty_step = 0.3
+player_scaling = 0.42
+cost_step = 0.1
+cost_scaling = 0.022
 
 # Event categories. Projects protect against categories; a protected event loses only its
 # harmful part (faith or card loss), so a good night is never "protected away".
@@ -248,12 +259,13 @@ flavor = "Someone cooked this yesterday. It has somehow become more powerful ove
 # ── Perks ──────────────────────────────────────────────────────────────────────────────────
 # One per god, dealt at random. `name` is the serious title, `nickname` the silly one.
 # Effects: extra_draw (optionally only with extra_draw_min..extra_draw_max faith sacrificed),
-# event_shield, consume_bonus.
+# event_shield, consume_bonus; `uses` makes a perk work only that many times per game.
 
 [[perks]]
 name = "God of Foresight"
 nickname = "Insufferable Foresight"
 event_shield = 1
+uses = 2
 flavor = "I knew this would happen."
 
 [[perks]]
@@ -279,6 +291,7 @@ flavor = "A well-rested god is a productive god. Eventually."
 name = "God of War"
 nickname = "Violence Solves Everything"
 event_shield = 1
+uses = 2
 flavor = "Have you considered hitting the problem?"
 
 [[perks]]
@@ -291,6 +304,7 @@ flavor = "This ambrosia tastes significantly better when consumed from a nicer c
 name = "God of Preparedness"
 nickname = "Unreasonably Prepared"
 event_shield = 1
+uses = 2
 flavor = "Of course I brought one."
 
 [[perks]]
@@ -303,82 +317,93 @@ flavor = "I wouldn't call it cheating. I would call it creative interpretation."
 
 # ── Projects ───────────────────────────────────────────────────────────────────────────────
 # Built in the evening from pledged resources: cost = { resource_id = count }.
-# Effects: protects = [categories] (or ["any"]), single_use, gather_bonus, nightly_faith.
-# Rule of thumb: single-use protection costs 2-3 cards, reusable protection 4-5.
+# Effects: protects = [categories] (or ["any"]), shelters, single_use, gather_bonus,
+# nightly_faith.
+# `shelters` limits how many gods one event's harm is kept from (the weakest first; several
+# projects add up); without it a project protects everyone.
+# Rule of thumb: single-use protection costs 4-5 cards, reusable protection 6-8.
 
 [[projects]]
 name = "Mortal Cottage"
 icon = "🛖"
-cost = { wood = 2 }
+cost = { wood = 4 }
 protects = ["weather"]
 single_use = true
+shelters = 2
 flavor = "The mortals built these without divine powers. You refuse to be shown up by mortals."
 
 [[projects]]
 name = "Divine Shelter"
 icon = "⛺"
-cost = { wood = 2, ambrosia = 1 }
+cost = { wood = 3, ambrosia = 1, aether = 1 }
 protects = ["weather", "accident"]
 single_use = true
+shelters = 2
 flavor = "It is technically a shelter. The fact that three walls are missing is a design choice."
 
 [[projects]]
 name = "Heavenly Pavilion"
 icon = "☂️"
-cost = { aether = 2, wood = 2 }
+cost = { aether = 2, wood = 4 }
 protects = ["weather", "accident"]
+shelters = 3
 flavor = "A normal shelter keeps out the rain. This one keeps out the concept of rain."
 
 [[projects]]
 name = "Divine Campfire"
 icon = "🔥"
-cost = { wood = 1, ambrosia = 1 }
+cost = { wood = 3, ambrosia = 1 }
 protects = ["wildlife", "monster"]
 single_use = true
+shelters = 2
 flavor = "The flames are divine. The smoke is unfortunately still normal."
 
 [[projects]]
 name = "Divine Watchtower"
 icon = "🗼"
-cost = { wood = 2, aether = 1, ambrosia = 1 }
+cost = { wood = 3, aether = 2, ambrosia = 1 }
 protects = ["wildlife", "monster"]
+shelters = 3
 flavor = "From up here, you can see danger approaching. Unfortunately, danger can also see you."
 
 [[projects]]
 name = "Shrine of Mild Importance"
 icon = "🌟"
-cost = { aether = 1, ambrosia = 1 }
+cost = { aether = 3, ambrosia = 1 }
 protects = ["divine", "mortals"]
 single_use = true
+shelters = 2
 flavor = "It is not a temple. It is barely even a shrine. Please stop asking."
 
 [[projects]]
 name = "Temple of Questionable Engineering"
 icon = "🏛️"
-cost = { aether = 2, wood = 2, ambrosia = 1 }
+cost = { aether = 4, wood = 3, ambrosia = 1 }
 protects = ["divine", "mortals"]
 nightly_faith = 1
+shelters = 3
 flavor = "No architect will admit to designing it."
 
 [[projects]]
 name = "Oracle's Tent"
 icon = "🔮"
-cost = { aether = 1, wood = 1 }
+cost = { aether = 2, wood = 1, ambrosia = 1 }
 protects = ["any"]
 single_use = true
+shelters = 2
 flavor = "The oracle predicted that something bad would happen. She declined to specify what."
 
 [[projects]]
 name = "Ambrosial Storage"
 icon = "🫙"
-cost = { wood = 1, ambrosia = 2 }
+cost = { wood = 1, ambrosia = 4 }
 protects = ["resource"]
 flavor = "A normal pantry would have been cheaper."
 
 [[projects]]
 name = "Cloud Bridge"
 icon = "🌉"
-cost = { aether = 1, wood = 1 }
+cost = { aether = 2, wood = 1 }
 gather_bonus = 1
 single_use = true
 flavor = "It seemed like a shortcut. Then someone remembered that clouds are not solid."
@@ -386,7 +411,7 @@ flavor = "It seemed like a shortcut. Then someone remembered that clouds are not
 [[projects]]
 name = "Winged Donkey"
 icon = "🫏"
-cost = { ambrosia = 1, wood = 1, aether = 1 }
+cost = { ambrosia = 2, wood = 2, aether = 1 }
 gather_bonus = 2
 single_use = true
 flavor = "You finally found a practical use for divine livestock. It flies away afterwards."
@@ -394,7 +419,7 @@ flavor = "You finally found a practical use for divine livestock. It flies away 
 [[projects]]
 name = "Golden Harvester"
 icon = "🌾"
-cost = { ambrosia = 2, aether = 2 }
+cost = { ambrosia = 3, aether = 3 }
 gather_bonus = 1
 flavor = "It was forged by the gods. It is therefore completely unnecessary."
 
@@ -414,13 +439,15 @@ flavor = "Everyone agrees this is an excellent idea. Nobody remembers why."
 name = "Unexpected Rain"
 category = "weather"
 faith = -1
+copies = 2
 flavor = "Surely this will pass."
 story = """Just as everyone was settling down for the night, the sky opened without warning. Within seconds, the camp was soaked. One god attempted to command the clouds to stop and was deeply offended when they refused to listen."""
 
 [[events]]
 name = "Storm"
 category = "weather"
-faith = -2
+faith = -3
+copies = 5
 flavor = "That sounds expensive."
 story = """Thunder shook the ground throughout the night. Lightning struck dangerously close to camp several times. One god claimed to be controlling the storm, right up until a tree fell directly onto their sleeping area."""
 
@@ -434,14 +461,15 @@ story = """The night ended with a sunrise so spectacular that several gods immed
 [[events]]
 name = "Uneventful Night"
 category = "weather"
-copies = 2
+copies = 1
 flavor = "Suspicious."
 story = """Nothing happened. Several gods found this deeply suspicious and stayed up all night waiting for something to go wrong. Nothing did, which only made it worse."""
 
 [[events]]
 name = "The Worst Mosquitoes"
 category = "wildlife"
-faith = -1
+faith = -2
+copies = 2
 flavor = "Why are they so large?"
 story = """A swarm of mosquitoes descended on the camp. They seemed particularly interested in divine blood, perhaps because it tastes better. By morning, several gods had enormous bites and one had declared mosquitoes a mortal enemy."""
 
@@ -465,6 +493,7 @@ story = """Someone found a bush covered in beautiful glowing berries. Naturally,
 name = "The Unreasonably Loud Frog"
 category = "wildlife"
 faith = -1
+copies = 2
 flavor = "RIBBIT."
 story = """A frog appeared near the camp during the night and proceeded to make an astonishing amount of noise. Nobody slept properly. By sunrise, one god had sworn revenge against the entire amphibian kingdom."""
 
@@ -494,7 +523,7 @@ story = """A strange mortal appeared at the edge of camp carrying a basket. They
 [[events]]
 name = "The Mortals Are Praying"
 category = "mortals"
-copies = 2
+copies = 1
 faith = 1
 flavor = "They remembered us!"
 story = """Somewhere nearby, a group of mortals began praying. Nobody could make out exactly what they were asking for, but the gods could feel their attention. Several gods immediately began arguing over which of them was receiving the prayers."""
@@ -503,6 +532,7 @@ story = """Somewhere nearby, a group of mortals began praying. Nobody could make
 name = "The Mortals Are Angry"
 category = "mortals"
 faith = -1
+copies = 2
 flavor = "Perhaps we deserve this."
 story = """A group of mortals gathered nearby and loudly complained about the gods. The complaints were surprisingly specific. Several gods recognized their own names being mentioned and insisted that the accusations were completely unfounded."""
 
@@ -603,14 +633,15 @@ story = """Just as everyone was falling asleep, the ground began shaking underne
 [[events]]
 name = "Unscheduled Volcano"
 category = "accident"
-faith = -1
+faith = -3
+copies = 2
 flavor = "Was that there yesterday?"
 story = """A small volcano appeared in the distance overnight. Nobody remembers seeing it before. It produced a modest amount of smoke and an impressive amount of panic before going quiet again."""
 
 [[events]]
 name = "The Hot Spring"
 category = "accident"
-faith = 2
+faith = 1
 flavor = "Nobody is getting out. Ever."
 story = """Someone fell into a hole in the dark. It turned out to be a hot spring. By midnight the entire pantheon was in it, and for one blissful hour nobody argued about anything."""
 

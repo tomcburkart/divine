@@ -9,6 +9,7 @@ let ws: WebSocket | null = null;
 let roomId = "";
 let myName = "";
 let seats: Json[] = [];
+let difficulty = 5;
 let view: Json | null = null;
 let legal: Json[] = [];
 let you: string | null = null;
@@ -76,7 +77,7 @@ function esc(s: unknown): string {
 }
 
 function send(msg: Json): void {
-  ws?.send(JSON.stringify({ v: 2, ...msg }));
+  ws?.send(JSON.stringify({ v: 3, ...msg }));
 }
 
 function toast(message: string, kind = ""): void {
@@ -122,6 +123,7 @@ function connect(playerId: string | null): void {
     if (m.you) { you = m.you; sessionStorage.setItem(pidKey(roomId), m.you); }
     if (m.players) seats = m.players;
     if (m.seats) seats = m.seats;
+    if (typeof m.difficulty === "number") difficulty = m.difficulty;
     fx = noFx();
     const seatIds = new Set(seats.map((p) => p.id as string));
     for (const id of seatIds) if (!prevSeatIds.has(id)) fx.newSeats.add(id);
@@ -300,12 +302,26 @@ function seatPicker(free: Json[]): void {
   document.getElementById("back")!.addEventListener("click", () => home());
 }
 
+/** Names for the 0-10 difficulty scale (see docs/balance.md for the win rates). */
+function difficultyName(d: number): string {
+  return d < 2 ? "Gentle" : d < 4 ? "Easy" : d < 6 ? "Normal" : d < 8 ? "Hard" : "Heroic";
+}
+
+function difficultyPanel(): string {
+  const label = `<b>${esc(difficultyName(difficulty))}</b> <small class="muted">(${difficulty.toFixed(1)})</small>`;
+  if (seats[0]?.id !== you) return `<p class="difficulty">Difficulty: ${label}</p>`;
+  return `<label class="difficulty">Difficulty: ${label}
+    <input id="difficulty" type="range" min="0" max="10" step="0.5" value="${difficulty}" aria-label="Difficulty">
+    <small class="hint muted">Higher: bad nights come sooner and projects cost more. Adjusts to the number of gods.</small></label>`;
+}
+
 function lobbyScreen(): string {
   const meReady = seats.find((p) => p.id === you)?.ready;
   return `<div class="home lobby">
     <p class="muted">Room code</p><div class="code">${esc(roomId)}</div>
     <p class="muted">Others open <b>${esc(location.host)}</b> and join with this code.</p>
     <ul class="seats">${seats.map((p) => `<li class="${fx.newSeats.has(p.id) ? "enter" : ""}"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>${esc(p.name)}${p.id === you ? " <small>(you)</small>" : ""}<span class="ready">${p.ready ? "✔ ready" : "…"}</span></li>`).join("")}</ul>
+    ${difficultyPanel()}
     ${meReady ? `<p class="muted waiting">Waiting for everyone to be ready</p>` : `<button id="ready" class="primary big">I'm ready</button>`}
     <button data-ui="leave" class="link">Leave</button>
   </div>`;
@@ -345,6 +361,7 @@ function menu(v: Json): string {
     <button data-ui="leave" class="${end.length ? "" : "danger"}" data-confirm="Leave the game? Your seat becomes free for someone else.">Leave game</button>
     <button data-ui="menu" class="link">Close</button>
     ${v.leader_id === v.you ? "" : `<p class="muted">The leader is ${esc(nameOf(v.leader_id))}.</p>`}
+    <p class="muted">Difficulty: ${esc(difficultyName(v.difficulty))} (${Number(v.difficulty).toFixed(1)})</p>
   </div>`;
 }
 
@@ -352,7 +369,7 @@ function perkBlock(perk: Json | null): string {
   if (!perk) return "";
   return `<div class="perk">${perk.image ? `<img class="portrait" src="${asset(perk.image)}" alt="">` : ""}
     <div><b>${esc(perk.name)}</b>${perk.nickname ? ` <i>“${esc(perk.nickname)}”</i>` : ""}
-    <div>${esc(perk.effect)}</div>${perk.flavor ? `<small>“${esc(perk.flavor)}”</small>` : ""}</div></div>`;
+    <div>${esc(perk.effect)}${perk.uses_left != null ? ` <b>${perk.uses_left ? `${perk.uses_left} left.` : "Used up."}</b>` : ""}</div>${perk.flavor ? `<small>“${esc(perk.flavor)}”</small>` : ""}</div></div>`;
 }
 
 /** Face-down character cards; flipping one makes that god yours. */
@@ -587,6 +604,12 @@ function act(index: number, from: Element): void {
 
 function bind(): void {
   document.getElementById("ready")?.addEventListener("click", () => send({ type: "ready" }));
+  const slider = document.getElementById("difficulty") as HTMLInputElement | null;
+  slider?.addEventListener("input", () => {  // live label while dragging; sent on release
+    const b = slider.parentElement?.querySelector("b");
+    if (b) b.textContent = difficultyName(Number(slider.value));
+  });
+  slider?.addEventListener("change", () => send({ type: "set_difficulty", difficulty: Number(slider.value) }));
   app.querySelectorAll<HTMLButtonElement>("button[data-i]").forEach((b) =>
     b.addEventListener("click", () => {
       if (b.dataset.confirm && !window.confirm(b.dataset.confirm)) return;

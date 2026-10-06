@@ -55,7 +55,8 @@ first free card automatically. When everyone has a god, the leader taps **Let ni
 Each round is one **day**, and each day starts with night. The game lasts a fixed number of
 days (tunable).
 
-1. **Night (event).** A global event is drawn and resolved automatically, e.g. a rainstorm, an
+1. **Night (event).** A global event is drawn and resolved automatically (the very first
+   night is always a harmless one, so nobody can lose before playing a day), e.g. a rainstorm, an
    attack, a chest washed ashore, or a blessing that restores faith. Its effect may depend on
    the game state; for example, gods without a shelter lose faith in the rain. Players make no
    decisions here. The event stays on screen until the leader taps **End night**, so nobody
@@ -84,6 +85,21 @@ days (tunable).
      night never starts with pledges outstanding.
    - **Apotheosis:** spend the required relics to restore a mortal god.
    - The evening ends and the next night begins when the leader ends it.
+
+## Difficulty
+
+Before the game the leader sets a **difficulty** from 0 to 10 with a slider in the lobby
+(Gentle, Easy, Normal, Hard, Heroic; default 7, Hard); everyone sees it. No card changes.
+Instead:
+- **Bad nights come sooner.** The event deck is shuffled so that harmful events are more
+  likely to come up early at higher difficulty, and later (often after the game is over)
+  at lower difficulty. The first night is always harmless.
+- **Projects cost more** at higher difficulty and less at lower difficulty.
+
+Both also **adjust to the number of players**, because bigger groups gather more and
+have an easier time: with more gods, bad nights come sooner and projects cost more. They
+are tuned so that a level means about the same chance of winning for any group size: for
+a good team about 97% at 0, 68% at 5, 48% at 7 and 25% at 10 (see `docs/balance.md`).
 
 ## Winning and losing
 
@@ -148,12 +164,13 @@ The default theme is `src/divine/scenarios/exile.toml`. It is built from the sug
 - **Consumables:** 19 different ones, 25 cards in total, restoring 1–3 faith. The +3 ones
   are private.
 - **Perks:** 8, each with a serious name ("God of Foresight") and a silly nickname
-  ("Insufferable Foresight").
+  ("Insufferable Foresight"). The three shield perks work only twice per game.
 - **Event categories:** weather, wildlife, mortals, monster, divine, accident and resource.
 - **Projects:** 13, each either protecting against harmful events of certain categories or
-  improving gathering. Most come in two versions: a cheap single-use one (2–3 cards) and an
-  expensive permanent one (4–5 cards).
-- **Events:** 31 event cards. Each has a category, a flavour quote, a short story, and an
+  improving gathering. Most come in two versions: a cheaper single-use one (4–5 cards,
+  shelters 2 gods) and an expensive permanent one (6–8 cards, shelters 3 gods). These are
+  base costs; the difficulty and the number of players scale them.
+- **Events:** 38 event cards. Each has a category, a flavour quote, a short story, and an
   effect on every god, one random god, or the god with the least faith.
 
 **Art** is cut from the collages in `resources/`:
@@ -171,6 +188,9 @@ actions:
 - single-use projects
 - projects that add cards to gathering
 - perks that only apply for certain sacrifice amounts
+- perks that work only a limited number of times per game (`uses`)
+- projects that shelter only a limited number of gods from each event, the weakest first
+  (`shelters`); several projects add up
 
 **Where the theme departs from the suggestions:**
 - **Ambrosia** is only a resource. The consumable "Ambrosia" was dropped to avoid two cards
@@ -185,8 +205,12 @@ actions:
   events were added in the same voice: A Very Good Sunrise, Uneventful Night (×2), Raccoons
   of Unusual Confidence, The Lost Shepherd, and The Hot Spring.
 
-**Balance (to be tuned by playtesting):**
-- 25 of the 66 cards in the deck restore faith, worth about 0.64 faith per card drawn.
-- Of the 31 event cards, 6 cost every god faith, 9 harm one god, 1 costs everyone a card,
-  6 restore faith, 7 hand out cards, and 2 do nothing.
-- Taken together, harm and help roughly cancel out before protections.
+**Balance** (tuned with scripted agents, see `docs/balance.md`; to be confirmed by playtesting):
+- Default difficulty 7 (Hard): the best scripted team wins about 45–50% of games with any
+  number of players. The leader can change it (see "Difficulty").
+- 25 of the 66 cards in the deck restore faith, worth about 0.64 faith per card drawn, so
+  gathering only pays off together with projects and perks.
+- Of the 38 event cards, 15 cost every god faith (5 Storms at −3), 9 harm one god, 1 costs
+  everyone a card, 5 restore faith, 7 hand out cards, and 1 does nothing. Before
+  protections and difficulty, a god loses about 0.7 faith per night.
+- Known limit: a hard game means many gods end it mortal (see `docs/balance.md`).

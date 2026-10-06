@@ -36,6 +36,13 @@ class Connections:
             await self.send(pid, protocol.message(protocol.GAME_STATE, **room.state_view(pid)))
 
 
+def lobby_message(room: GameRoom) -> dict[str, Any]:
+    """The lobby changed: seats, readiness or difficulty."""
+    return protocol.message(
+        protocol.PLAYER_JOINED, players=room.lobby_view(), difficulty=room.difficulty_level
+    )
+
+
 def create_app(manager: RoomManager | None = None) -> FastAPI:
     app = FastAPI(title="divine")
     manager = manager or RoomManager()
@@ -55,7 +62,12 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
         room = manager.get(room_id)
         if room is None:
             return {"exists": False}
-        return {"exists": True, "started": room.started, "players": room.lobby_view()}
+        return {
+            "exists": True,
+            "started": room.started,
+            "players": room.lobby_view(),
+            "difficulty": room.difficulty_level,
+        }
 
     @app.websocket("/ws/{room_id}")
     async def ws_endpoint(ws: WebSocket, room_id: str) -> None:
@@ -93,11 +105,10 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
                             you=player_id,
                             room_id=room.room_id,
                             players=room.lobby_view(),
+                            difficulty=room.difficulty_level,
                         ),
                     )
-                    await c.broadcast(
-                        room, protocol.message(protocol.PLAYER_JOINED, players=room.lobby_view())
-                    )
+                    await c.broadcast(room, lobby_message(room))
                     if room.started:
                         await c.broadcast_state(room)
                 elif kind == protocol.READY:
@@ -110,10 +121,14 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
                         await c.broadcast(room, protocol.message(protocol.GAME_STARTED))
                         await c.broadcast_state(room)
                     else:
-                        await c.broadcast(
-                            room,
-                            protocol.message(protocol.PLAYER_JOINED, players=room.lobby_view()),
-                        )
+                        await c.broadcast(room, lobby_message(room))
+                elif kind == protocol.SET_DIFFICULTY:
+                    try:
+                        room.set_difficulty(player_id, msg.get("difficulty"))
+                    except RoomError as exc:
+                        await ws.send_json(protocol.error(str(exc)))
+                        continue
+                    await c.broadcast(room, lobby_message(room))
                 elif kind == protocol.PLAYER_ACTION:
                     try:
                         room.act(player_id, msg.get("action") or {})
@@ -134,7 +149,10 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
                 await c.broadcast(
                     room,
                     protocol.message(
-                        protocol.PLAYER_LEFT, player_id=player_id, players=room.lobby_view()
+                        protocol.PLAYER_LEFT,
+                        player_id=player_id,
+                        players=room.lobby_view(),
+                        difficulty=room.difficulty_level,
                     ),
                 )
                 if room.started:  # the seat is now free, and absent gods may have auto-acted
