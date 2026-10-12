@@ -119,7 +119,7 @@ handling in `rules.py`, a sentence in `views.py`, and a key in the loader.
 **Images.** Each theme has an asset folder next to its file with the same name
 (`exile.toml` → `exile/`). The server serves the active theme's folder at `/assets/`, and
 views send image paths relative to it.
-- Resources, relics, consumables, perks and events each use their explicit `image` field,
+- Resources, relics, consumables, perks, projects and events each use their explicit `image` field,
   or else `<section>/<id>.webp` (also `.png`, `.jpg`), or else `<section>/generic.webp`,
   or else nothing, in which case the UI shows the item's emoji `icon`.
 - The loader rejects explicit image paths that don't exist.
@@ -128,6 +128,30 @@ views send image paths relative to it.
   `uv run scripts/crop_collage.py <collage.png> src/divine/scenarios/exile/events "Name 1" "Name 2" ...`
   The script declares its own dependencies, Pillow and numpy, so the project doesn't need
   them.
+
+**Camp.** The optional `[camp]` section (`CampDef`) describes the theme's camp picture:
+- `image`: by default `camp.webp` in the asset folder
+- `backdrop`: a wider picture for the menus, by default `camp-wide.webp`
+- `fire`: the campfire, as `[x, y]` percentages of the picture. The night glow is drawn
+  there, and the gods gather around it.
+- `ring`: the radii `[x, y]` (percentages of the picture's width and height) of the ellipse
+  the gods stand on with a full camp. The client spreads the seats evenly around it, and
+  fewer gods stand closer. The picture's empty clearings are kept free for projects.
+
+The rules never read it. Views pass it to clients (`view.scenario.camp`), and
+`GET /api/scenario` returns the backdrop. A theme without `[camp]` falls back to the row of
+god chips.
+
+**Sprites.** A perk's `sprites` are its poses in the camp: an explicit list, or by default
+every picture in `sprites/<perk-id>/`, sorted numerically. The client swaps poses at random
+(each pose lasts 2–5 s), makes the figure hover, and falls back to the portrait
+when a perk has no sprites. `scripts/cut_sprites.py` cuts a sprite sheet into these files:
+- The sheet has one row of poses per character, on white, with labels on the left.
+- It removes the white connected to each pose's edge, plus enclosed pockets of flat,
+  untinted white. Tinted whites, like clothes and clouds, are kept.
+- It puts all of a character's poses on one bottom-centred canvas, so the feet stay put.
+
+  `uv run scripts/cut_sprites.py <sheet.png> src/divine/scenarios/exile/sprites "God of …" …`
 
 `Game` takes the scenario explicitly, and the state records its `scenario_id`.
 
@@ -184,6 +208,19 @@ each player their own `state_view`; no rules live there.
 
 Framework-free TypeScript (`src/main.ts`, compiled to committed `static/main.js`). Styles are
 inline in `index.html`, with colour tokens re-themed per phase via `body[data-phase]`.
+- **The camp scene** (`campScene`) places each god on the ring around the fire
+  (`ringSpot`). A `.spot` is the point under the god's feet and makes no stacking
+  context, so gods further back are drawn behind those in front (`--z`) and every name
+  stays on top. A phase tint
+  (`.camp-tint`, multiply blend) and the fire glow (`.camp-fire`, screen blend) do the
+  lighting.
+- **Sprites** (`figure`) are scaled from their natural pixel height by one factor tied to
+  the camp's width (`--sprite-k`), so all characters keep their relative sizes. Pose swaps
+  change `img.src` on a timer, without re-rendering. Each god's pose and when it ends
+  (`poseOf`) survive re-renders, so a server update doesn't make everyone change at once; the hover is a CSS animation with a
+  different phase per seat.
+- **The menus** draw the theme's backdrop through `body::before` and the CSS variable
+  `--backdrop`, set from `/api/scenario` at startup.
 Animations are pure CSS keyframes. Each re-render replaces the page's HTML, so on every
 server update `diff()` compares the new view with the previous one (`Fx`), and only the
 changed things get animation classes:

@@ -170,15 +170,38 @@ The default theme is `src/divine/scenarios/exile.toml`. It is built from the sug
   improving gathering. Most come in two versions: a cheaper single-use one (4–5 cards,
   shelters 2 gods) and an expensive permanent one (6–8 cards, shelters 3 gods). These are
   base costs; the difficulty and the number of players scale them.
-- **Events:** 38 event cards. Each has a category, a flavour quote, a short story, and an
-  effect on every god, one random god, or the god with the least faith.
+- **Events:** 38 event cards, all different. Each has a category, a flavour quote, a short
+  story, and an effect on every god, one random god, or the god with the least faith.
+  - The balancing pass had made extra copies of six events. Each copy is now a unique event
+    with its own picture, and the same category and effect as the copy it replaced, so the
+    deck's balance is unchanged.
+  - The new events are Fancy Hail; Night of Endless Thunder, Wind With Opinions, Too
+    Close for Comfort and Heat Wave (all variants of Storm); Snakes!; Quack
+    Quack; The Boy Who Cried Wolf; and Mind the Gap. Their text is the best of the owner's
+    `resources/new-events.md` and a second draft.
 
 **Art** is cut from the collages in `resources/`:
-- 24 events have their own round illustration, shown at the top of the night card. The
-  others, including the events added for balance, show a generic star.
-- All 19 consumables have pictures, shown on the cards and in chips.
-- All 8 gods have portraits, shown on character cards, as avatars and with perks.
-- Relics and resources still use emoji icons.
+- 33 of the 38 events have their own round illustration, shown at the top of the night
+  card. A Very Good Sunrise, Uneventful Night, Raccoons of Unusual Confidence, The Lost
+  Shepherd and The Hot Spring still show a generic star.
+- All 19 consumables, 10 relics and 13 projects have pictures, shown on their cards and in
+  chips.
+- All 8 gods have portraits, shown on character cards, as avatars and with perks. Each
+  also has 5 sprite poses (cut from `resources/gods-sprites.png`). In the camp, every god
+  stands by the campfire, switching to a random pose every few seconds and hovering
+  gently.
+- Resources still use emoji icons.
+- **The camp** (`exile/camp.webp`, cut from `resources/camp-background-image.png`) is shown
+  at the top of every game screen. The gods stand in a ring around the campfire,
+  spread evenly whatever their number, with their name, faith, status and the leader's
+  crown. The empty clearings are kept for projects, to be drawn there later. Tapping a god shows
+  their details.
+  - The lighting follows the phase: plain by day, warm at dusk, moonlit at night with the
+    fire glowing.
+  - The wide version (`exile/camp-wide.webp`) is the backdrop of the home, lobby and
+    game-over screens.
+  - Players stand there as animated character sprites once they have flipped their god;
+    before that, they appear as a letter avatar.
 
 **Mechanics added for this content.** These are small typed fields, with no new phases or
 actions:

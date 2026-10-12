@@ -148,6 +148,7 @@ def _perk_view(perk: PerkDef | None) -> dict[str, Any] | None:
         "nickname": perk.nickname,
         "flavor": perk.flavor,
         "image": perk.image,
+        "sprites": list(perk.sprites),
         "effect": perk_effect(perk),
     }
 
@@ -191,6 +192,7 @@ def _project_def_view(scenario: Scenario, p: ProjectDef, state: GameState) -> di
         "id": p.id,
         "name": p.name,
         "icon": p.icon,
+        "image": p.image,
         "flavor": p.flavor,
         "effect": project_effect(scenario, p),
         "single_use": p.single_use,
@@ -238,6 +240,15 @@ def player_view(scenario: Scenario, state: GameState, viewer: str) -> dict[str, 
             "tagline": scenario.tagline,
             "victory": scenario.victory,
             "defeat": scenario.defeat,
+            "camp": (
+                None
+                if scenario.camp is None
+                else {
+                    "image": scenario.camp.image,
+                    "fire": list(scenario.camp.fire),
+                    "ring": list(scenario.camp.ring),
+                }
+            ),
         },
         "day": state.day,
         "days": s.days,

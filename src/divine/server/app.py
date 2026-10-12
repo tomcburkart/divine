@@ -51,7 +51,8 @@ def create_app(manager: RoomManager | None = None) -> FastAPI:
     @app.get("/api/scenario")
     def scenario_info() -> dict[str, str]:
         s = manager.scenario
-        return {"id": s.id, "name": s.name, "tagline": s.tagline}
+        backdrop = (s.camp.backdrop or s.camp.image) if s.camp else ""
+        return {"id": s.id, "name": s.name, "tagline": s.tagline, "backdrop": backdrop}
 
     @app.post("/api/rooms")
     def create_room() -> dict[str, str]:

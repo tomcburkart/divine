@@ -89,6 +89,7 @@ class ProjectDef:
     shelters: int | None = None  # gods it protects from one event, weakest first; None: all
     flavor: str = ""
     icon: str = ""
+    image: str = ""  # path inside the scenario's asset folder
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,7 @@ class PerkDef:
     consume_bonus: int = 0  # extra faith when consuming
     uses: int | None = None  # times per game the perk works; None: every time
     image: str = ""  # portrait, path inside the scenario's asset folder
+    sprites: tuple[str, ...] = ()  # poses for the camp scene, cycled at random by the UI
 
     def draw_bonus(self, sacrificed: int) -> int:
         too_much = self.extra_draw_max is not None and sacrificed > self.extra_draw_max
@@ -139,6 +141,20 @@ class Settings:
 
 
 @dataclass(frozen=True)
+class CampDef:
+    """A picture of the camp, with the campfire the gods gather around.
+
+    Positions and radii are percentages of the picture (x of its width, y of its height).
+    UI only: the rules never read this.
+    """
+
+    image: str  # path inside the scenario's asset folder
+    fire: tuple[float, float]  # the campfire: centre of the ring, and where it glows at night
+    ring: tuple[float, float]  # radii (x, y) of the ellipse the gods stand on, for a full camp
+    backdrop: str = ""  # a wider picture for the menus; defaults to ``image``
+
+
+@dataclass(frozen=True)
 class Scenario:
     id: str
     name: str
@@ -152,6 +168,7 @@ class Scenario:
     victory: str = ""
     defeat: str = ""
     asset_dir: str = ""  # folder holding the images; served to clients as /assets/
+    camp: CampDef | None = None
 
     @cached_property
     def _cards(self) -> dict[str, CardDef]:

@@ -82,7 +82,77 @@ def test_missing_explicit_image_is_rejected():
 def test_exile_pictures():
     s = SCENARIOS["exile"]
     images = [e.image for e in s.events] + [p.image for p in s.perks]
-    images += [c.image for c in s.cards if c.kind == "consumable"]
+    images += [p.image for p in s.projects]
+    images += [c.image for c in s.cards if c.kind in ("consumable", "relic")]
     assert all(images) and all(Path(s.asset_dir, i).is_file() for i in images)
-    assert sum("generic" not in e.image for e in s.events) == 24
+    assert sum("generic" not in e.image for e in s.events) == 33
     assert not any("generic" in i for i in images[len(s.events):])  # all have their own
+
+
+def test_exile_events_are_unique():
+    s = SCENARIOS["exile"]
+    assert all(e.copies == 1 for e in s.events)
+    own = {e.image for e in s.events if "generic" not in e.image}
+    assert len({e.name for e in s.events}) == len(s.events) == len(own) + 5  # 5 use the generic
+
+
+def test_exile_camp_gathers_the_gods_around_the_fire():
+    camp = SCENARIOS["exile"].camp
+    assert camp is not None
+    assert Path(SCENARIOS["exile"].asset_dir, camp.image).is_file()
+    (x, y), (rx, ry) = camp.fire, camp.ring
+    assert 0 < x - rx and x + rx < 100 and 0 < y - ry and y + ry < 100
+
+
+@pytest.mark.parametrize(
+    ("camp", "message"),
+    [
+        ({"fire": [50, 50]}, "needs a fire and a ring"),
+        ({"fire": [150, 10], "ring": [10, 10]}, "percentages"),
+        ({"fire": [50, 50], "ring": [10, 10], "glow": 1}, "unknown field"),
+    ],
+)
+def test_bad_camp_is_rejected(tmp_path: Path, camp, message):
+    (tmp_path / "t").mkdir()
+    (tmp_path / "t" / "camp.webp").write_bytes(b"x")
+    with pytest.raises(ScenarioError, match=message):
+        parse_scenario({**MINIMAL, "camp": camp}, asset_dir=tmp_path / "t")
+
+
+def test_camp_needs_a_picture():
+    with pytest.raises(ScenarioError, match="needs an image"):
+        parse_scenario({**MINIMAL, "camp": {"fire": [50, 50], "ring": [10, 10]}})
+
+
+def test_view_carries_the_camp():
+    g = Game([("a", "Ann")], SCENARIOS["exile"], seed=1)
+    camp = g.observe("a").view["scenario"]["camp"]
+    assert camp["image"] == "camp.webp" and len(camp["fire"]) == len(camp["ring"]) == 2
+
+
+def test_perk_sprites_are_found_by_convention(tmp_path: Path):
+    (tmp_path / "theme.toml").write_text(
+        '[scenario]\nid = "t"\n[categories]\nweather = { name = "Weather" }\n'
+        '[[resources]]\nname = "Wood"\ncopies = 1\n[[perks]]\nname = "Nap"\n'
+        '[[events]]\nname = "Rain"\ncategory = "weather"\n'
+    )
+    poses = tmp_path / "theme" / "sprites" / "nap"
+    poses.mkdir(parents=True)
+    for n in (1, 2, 10):
+        (poses / f"{n}.webp").write_bytes(b"x")
+    s = load_scenario(tmp_path / "theme.toml")
+    assert s.perks[0].sprites == tuple(f"sprites/nap/{n}.webp" for n in (1, 2, 10))
+
+
+def test_missing_explicit_sprite_is_rejected():
+    data = {**MINIMAL, "perks": [{"name": "God of Naps", "sprites": ["nope.webp"]}]}
+    with pytest.raises(ScenarioError, match="sprite not found"):
+        parse_scenario(data)
+
+
+def test_every_exile_god_has_poses():
+    s = SCENARIOS["exile"]
+    assert all(len(p.sprites) == 5 for p in s.perks)
+    assert all(Path(s.asset_dir, path).is_file() for p in s.perks for path in p.sprites)
+    view = Game([("a", "Ann")], s, seed=1).observe("a").view
+    assert view["characters"] == [] or all(c["perk"] is None for c in view["characters"])

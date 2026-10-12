@@ -26,6 +26,7 @@ from typing import Any
 
 from ..engine.scenario import (
     ANY_CATEGORY,
+    CampDef,
     CardDef,
     CardKind,
     CategoryDef,
@@ -95,6 +96,46 @@ def _image(asset_dir: Path | None, explicit: str | None, section: str, item_id: 
     return ""
 
 
+def _sprites(asset_dir: Path | None, explicit: list[str] | None, perk_id: str) -> tuple[str, ...]:
+    """A perk's camp poses: the explicit list, or every picture in ``sprites/<id>/``."""
+    if explicit is not None:
+        for path in explicit:
+            if asset_dir is None or not (asset_dir / path).is_file():
+                raise ScenarioError(f"perk {perk_id!r}: sprite not found: {path!r}")
+        return tuple(explicit)
+    folder = asset_dir / "sprites" / perk_id if asset_dir is not None else None
+    if folder is None or not folder.is_dir():
+        return ()
+    files = [f for f in folder.iterdir() if f.suffix in IMAGE_TYPES]
+    files.sort(key=lambda f: (len(f.stem), f.stem))  # 2.webp before 10.webp
+    return tuple(f"sprites/{perk_id}/{f.name}" for f in files)
+
+
+def _point(value: Any, what: str) -> tuple[float, float]:
+    x, y = (float(v) for v in value)
+    if not (0 <= x <= 100 and 0 <= y <= 100):
+        raise ScenarioError(f"camp {what} must be percentages (0-100), got {value!r}")
+    return x, y
+
+
+def _camp(data: dict[str, Any] | None, asset_dir: Path | None) -> CampDef | None:
+    """The optional ``[camp]`` section: ``image``, ``backdrop``, ``fire``, ``ring``."""
+    if data is None:
+        return None
+    unknown = set(data) - {"image", "backdrop", "fire", "ring"}
+    if unknown:
+        raise ScenarioError(f"[camp]: unknown field(s) {sorted(unknown)}")
+    image = _image(asset_dir, data.get("image"), ".", "camp").removeprefix("./")
+    if not image:
+        raise ScenarioError("[camp] needs an image (camp.webp in the asset folder)")
+    if "fire" not in data or "ring" not in data:
+        raise ScenarioError("[camp] needs a fire and a ring of gods around it")
+    fire = _point(data["fire"], "fire")
+    ring = _point(data["ring"], "ring")
+    backdrop = _image(asset_dir, data.get("backdrop"), ".", "camp-wide").removeprefix("./")
+    return CampDef(image, fire, ring, backdrop if backdrop != image else "")
+
+
 def _parse(data: dict[str, Any], asset_dir: Path | None) -> Scenario:
     meta = data.get("scenario", {})
     cards: list[CardDef] = []
@@ -130,11 +171,11 @@ def _parse(data: dict[str, Any], asset_dir: Path | None) -> Scenario:
 
     resource_tags = {c.provides for c in cards if c.provides}
     projects = []
-    for p in _items(data, "projects", images=False):
+    for p in _items(data, "projects", asset_dir):
         fields = _pick(
             p,
             {"id", "name", "cost", "protects", "single_use", "gather_bonus", "nightly_faith",
-             "shelters", "flavor", "icon"},
+             "shelters", "flavor", "icon", "image"},
             "project",
         )
         cost = fields.pop("cost", {})
@@ -150,15 +191,16 @@ def _parse(data: dict[str, Any], asset_dir: Path | None) -> Scenario:
         requires = tuple(Requirement(tag, n) for tag, n in cost.items())
         projects.append(ProjectDef(requires=requires, protects=protects, **fields))
 
-    perks = [
-        PerkDef(**_pick(
+    perks = []
+    for p in _items(data, "perks", asset_dir):
+        fields = _pick(
             p,
             {"id", "name", "nickname", "flavor", "extra_draw", "extra_draw_min", "extra_draw_max",
-             "event_shield", "consume_bonus", "uses", "image"},
+             "event_shield", "consume_bonus", "uses", "image", "sprites"},
             "perk",
-        ))
-        for p in _items(data, "perks", asset_dir)
-    ]
+        )
+        fields["sprites"] = _sprites(asset_dir, fields.get("sprites"), p["id"])
+        perks.append(PerkDef(**fields))
 
     for label, ids in (
         ("card", [c.id for c in cards]),
@@ -186,6 +228,7 @@ def _parse(data: dict[str, Any], asset_dir: Path | None) -> Scenario:
         victory=meta.get("victory", ""),
         defeat=meta.get("defeat", ""),
         asset_dir=str(asset_dir) if asset_dir is not None and asset_dir.is_dir() else "",
+        camp=_camp(data.get("camp"), asset_dir),
     )
 
 

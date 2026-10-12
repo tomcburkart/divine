@@ -260,17 +260,13 @@ function home(message = ""): void {
   myName = myName || storage("name") || "";
   app.innerHTML = `<div class="home enter">
     <h1 class="title">Divine</h1>
-    <p class="tagline" id="tagline">&nbsp;</p>
+    <p class="tagline" id="tagline">${esc(tagline) || "&nbsp;"}</p>
     ${message ? `<p class="error">${esc(message)}</p>` : ""}
     <label>Your name<input id="name" maxlength="24" autocomplete="nickname" value="${esc(myName)}"></label>
     <button id="create" class="primary big">Create a game</button>
     <p class="or">or join one</p>
     <div class="row"><input id="room" placeholder="CODE" maxlength="4" autocapitalize="characters" value="${esc(initial)}"><button id="join" class="big">Join</button></div>
   </div>`;
-  fetch("/api/scenario").then((r) => r.json()).then((s: Json) => {
-    const el = document.getElementById("tagline");
-    if (el) el.textContent = s.tagline;
-  }).catch(() => undefined);
   const readName = () => {
     myName = (document.getElementById("name") as HTMLInputElement).value.trim() || "Player";
     storage("name", myName);
@@ -339,7 +335,7 @@ function gameScreen(v: Json): string {
   if (v.phase !== "evening" && me.hand.length) {
     main += `<h3>Your cards</h3><div class="cards">${me.hand.map((c: Json) => card(c)).join("")}</div>`;
   }
-  return topBar(v, me) + (menuOpen ? menu(v) : "") + godsStrip(v) +
+  return topBar(v, me) + (menuOpen ? menu(v) : "") + campScene(v) +
     `<main class="${fx.phase ? "enter" : ""}">${main}</main>` + logPanel(v) + dock(v, me);
 }
 
@@ -405,23 +401,116 @@ function choosePanel(v: Json): string {
   return html;
 }
 
+/** Status line under a god: seat free, deciding / locked in (by day), or hand size. */
+function godStatus(v: Json, p: Json): string {
+  if (!connected(p.id)) return "💤 seat free";
+  if (v.phase === "day" && !p.mortal) return p.locked_in ? "✔ locked in" : "… deciding";
+  return `${p.hand.length} card${p.hand.length === 1 ? "" : "s"}`;
+}
+
+/** Details of the god whose chip or camp spot was tapped. */
+function godInfo(): string {
+  const g = godOpen ? player(godOpen) : undefined;
+  if (!g) return "";
+  return `<section class="godinfo enter"><b>${esc(g.name)}</b>${perkBlock(g.perk)}` +
+    `<div class="chips">${g.hand.length ? g.hand.map((c: Json) => chip(c)).join("") : `<span class="muted">No cards.</span>`}</div></section>`;
+}
+
+// --- Sprites ----------------------------------------------------------------------------
+// Each god holds a random pose for a few seconds, then swaps; the figure hovers gently.
+// Sprites are drawn at one shared scale relative to the camp picture, so their natural
+// pixel heights are learned while preloading.
+
+const spriteHeight = new Map<string, number>();
+const preloading = new Set<string>();
+function preloadSprites(paths: string[]): void {
+  for (const path of paths) {
+    if (preloading.has(path)) continue;
+    preloading.add(path);
+    const img = new Image();
+    img.onload = () => {
+      const first = !spriteHeight.has(path);
+      spriteHeight.set(path, img.naturalHeight);
+      if (first && view && app.querySelector(`img.sprite[data-poses*="${path}"]`)) render();
+    };
+    img.src = asset(path);
+  }
+}
+
+const POSE_MIN_MS = 2000;
+const POSE_MAX_MS = 5000;
+/** Each god's current pose and when it changes; kept across re-renders so updates don't reset it. */
+const poseOf = new Map<string, { pose: number; until: number }>();
+function holdPose(id: string, count: number, current = -1): number {
+  // A different pose than the current one, when there is a choice.
+  const pose = count < 2 || current < 0 ? Math.floor(Math.random() * count)
+    : (current + 1 + Math.floor(Math.random() * (count - 1))) % count;
+  poseOf.set(id, { pose, until: Date.now() + POSE_MIN_MS + Math.random() * (POSE_MAX_MS - POSE_MIN_MS) });
+  return pose;
+}
+window.setInterval(() => {
+  if (reducedMotion || document.hidden) return;
+  app.querySelectorAll<HTMLImageElement>("img.sprite[data-poses]").forEach((img) => {
+    const poses: string[] = JSON.parse(img.dataset.poses!);
+    const id = img.dataset.god!;
+    const held = poseOf.get(id);
+    if (poses.length < 2 || !held || Date.now() < held.until) return;
+    img.src = asset(poses[holdPose(id, poses.length, held.pose)]);
+  });
+}, 250);
+
+/** A god's figure in the camp: an animated sprite once they have a character with poses. */
+function figure(p: Json, seat: number): string {
+  const poses: string[] = p.perk?.sprites ?? [];
+  if (!poses.length) return avatar(p);
+  preloadSprites(poses);
+  const held = poseOf.get(p.id);
+  const pose = held && held.pose < poses.length ? held.pose : holdPose(p.id, poses.length);
+  const h = spriteHeight.get(poses[0]);
+  const size = h ? ` style="height:calc(${h} * var(--sprite-k))"` : "";
+  return `<span class="figure" style="--d:${(-0.83 * seat) % 2.6}s">` +
+    `<img class="sprite" src="${asset(poses[pose])}" data-god="${esc(p.id)}" data-poses="${esc(JSON.stringify(poses))}" alt=""${size}></span>` +
+    `<span class="spot-shadow" style="--d:${(-0.83 * seat) % 2.6}s"></span>`;
+}
+
+/** Where seat `i` of `n` stands on the ring around the fire, in % of the camp picture.
+ * Seats are spread evenly, starting on the left, so no two gods stand just above each
+ * other. The theme's ring fits a full camp; fewer gods huddle closer. */
+function ringSpot(camp: Json, i: number, n: number): [number, number] {
+  const angle = Math.PI + (2 * Math.PI * i) / n;
+  const k = Math.min(1, 0.55 + 0.06 * n);
+  return [camp.fire[0] + k * camp.ring[0] * Math.cos(angle), camp.fire[1] + k * camp.ring[1] * Math.sin(angle)];
+}
+
+/** The camp picture with the gods gathered around the fire. */
+function campScene(v: Json): string {
+  const camp = v.scenario.camp;
+  if (!camp) return godsStrip(v);
+  const fire = `<div class="camp-fire" style="left:${camp.fire[0]}%;top:${camp.fire[1]}%"></div>`;
+  const spots = v.players.map((p: Json, i: number) => {
+    const [x, y] = ringSpot(camp, i, v.players.length);
+    const change = fx.faith.get(p.id);
+    const badge = p.mortal ? "" : `<span class="faith-badge${change ? (change[1] > change[0] ? " gain" : " lose") : ""}">${p.faith}</span>`;
+    const status = !connected(p.id) ? "💤" : v.phase === "day" && !p.mortal ? (p.locked_in ? "✔" : "…") : "";
+    const sprite = (p.perk?.sprites ?? []).length > 0;
+    const cls = ["spot", sprite && "has-sprite", p.mortal && "mortal", p.id === v.you && "me", godOpen === p.id && "open", !connected(p.id) && "away"].filter(Boolean).join(" ");
+    return `<button class="${cls}" data-ui="god:${esc(p.id)}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;--z:${Math.round(y * 10)}" aria-label="${esc(p.name)}: ${esc(godStatus(v, p))}">
+      <span class="spot-body">${p.id === v.leader_id ? `<span class="crown">♛</span>` : ""}
+      ${figure(p, i)}${badge}
+      ${status ? `<span class="spot-status${fx.locked.has(p.id) ? " pop" : ""}">${status}</span>` : ""}</span>
+      <span class="spot-name">${esc(p.name)}</span></button>`;
+  }).join("");
+  return `<div class="camp" style="background-image:url('${asset(camp.image)}')"><div class="camp-tint"></div>${fire}${spots}</div>` + godInfo();
+}
+
 function godsStrip(v: Json): string {
-  let html = `<div class="gods">` + v.players.map((p: Json) => {
-    const status = !connected(p.id) ? "💤 seat free"
-      : v.phase === "day" && !p.mortal ? (p.locked_in ? "✔ locked in" : "… deciding")
-      : `${p.hand.length} card${p.hand.length === 1 ? "" : "s"}`;
+  return `<div class="gods">` + v.players.map((p: Json) => {
     return `<button class="god${p.mortal ? " mortal" : ""}${p.id === v.you ? " me" : ""}${godOpen === p.id ? " open" : ""}" data-ui="god:${esc(p.id)}">
       ${avatar(p)}
       <span class="gname">${esc(p.name)}${p.id === v.leader_id ? " ♛" : ""}</span>
       ${p.mortal ? `<small>mortal</small>` : pips(p.faith, v.max_faith, "mini", fx.faith.get(p.id))}
-      <small class="${fx.locked.has(p.id) ? "pop" : ""}">${status}</small></button>`;
-  }).join("") + `</div>`;
-  const g = godOpen ? player(godOpen) : undefined;
-  if (g) {
-    html += `<section class="godinfo enter"><b>${esc(g.name)}</b>${perkBlock(g.perk)}` +
-      `<div class="chips">${g.hand.length ? g.hand.map((c: Json) => chip(c)).join("") : `<span class="muted">No cards.</span>`}</div></section>`;
-  }
-  return html;
+      <small class="${fx.locked.has(p.id) ? "pop" : ""}">${godStatus(v, p)}</small></button>`;
+  }).join("") + `</div>` + godInfo();
 }
 
 function nightPanel(v: Json, me: Json): string {
@@ -502,7 +591,7 @@ function projectPanel(v: Json): string {
   const p = v.project;
   let html = `<h3>Project</h3>`;
   if (p) {
-    html += `<section class="project"><div class="phead"><span class="picon">${esc(p.icon)}</span><div><h2>${esc(p.name)}</h2><div class="effect">${esc(p.effect)}</div></div></div>` +
+    html += `<section class="project"><div class="phead"><span class="picon">${art(p, "picon-img")}</span><div><h2>${esc(p.name)}</h2><div class="effect">${esc(p.effect)}</div></div></div>` +
       p.requires.map((r: Json) => {
         const from = Math.min(100, (100 * (fx.bars.get(r.tag) ?? r.pledged)) / r.count);
         const to = Math.min(100, (100 * r.pledged) / r.count);
@@ -522,7 +611,7 @@ function projectPanel(v: Json): string {
         const d = def(a.project);
         return `<div class="card project-option">
           <div class="ckind">${d.single_use ? "Single use" : "Permanent"}</div>
-          <div class="cicon">${esc(d.icon || "🏗️")}</div><div class="cname">${esc(d.name)}</div>
+          <div class="cicon">${art(d, "cimg") || "🏗️"}</div><div class="cname">${esc(d.name)}</div>
           ${cost(d.requires)}
           <div class="effect">${esc(d.effect)}</div>
           ${d.flavor ? `<div class="flavor">${esc(d.flavor)}</div>` : ""}
@@ -532,7 +621,7 @@ function projectPanel(v: Json): string {
   }
   const built = v.projects.filter((x: Json) => x.completed);
   if (built.length) {
-    html += `<div class="built">${built.map((x: Json) => `<div><span>${esc(x.icon)}</span><b>${esc(x.name)}</b> <small>${esc(x.effect)}</small></div>`).join("")}</div>`;
+    html += `<div class="built">${built.map((x: Json) => `<div><span>${art(x, "chip-img")}</span><b>${esc(x.name)}</b> <small>${esc(x.effect)}</small></div>`).join("")}</div>`;
   }
   return html;
 }
@@ -632,6 +721,15 @@ function bind(): void {
     logOpen = (e.target as HTMLDetailsElement).open;
   });
 }
+
+/** The running theme's tagline and menu backdrop (the camp, behind home, lobby, game over). */
+let tagline = "";
+fetch("/api/scenario").then((r) => r.json()).then((s: Json) => {
+  tagline = s.tagline;
+  const el = document.getElementById("tagline");
+  if (el) el.textContent = tagline;
+  if (s.backdrop) document.body.style.setProperty("--backdrop", `url("${asset(s.backdrop)}")`);
+}).catch(() => undefined);
 
 const initialRoom = new URLSearchParams(location.search).get("room");
 if (initialRoom && sessionStorage.getItem(pidKey(initialRoom.toUpperCase()))) {

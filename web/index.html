@@ -32,6 +32,18 @@
       font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
     #app { max-width: 38rem; margin: 0 auto; padding: 0 16px 1rem; min-height: 100vh; }
+
+    /* Menus (home, lobby, game over) sit on the theme's camp picture, fading into parchment. */
+    body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+    body[data-phase="home"]::before, body[data-phase="over"]::before {
+      background:
+        linear-gradient(to bottom, rgb(246 239 225 / .15), rgb(246 239 225 / .8) 38%, var(--bg) 62%),
+        var(--backdrop, none) center top / cover no-repeat;
+      animation: backdrop-in 1.2s ease both;
+    }
+    body[data-phase="home"] .home, body[data-phase="over"] .home { padding-top: 30vh; }
+    body[data-phase="home"] .lobby { padding-top: 22vh; }
+    body[data-phase="home"] .title { text-shadow: 0 2px 10px rgb(246 239 225 / .9); }
     h1, h2, h3 { font-family: var(--heading); font-weight: 600; margin: 1rem 0 .5rem; }
     h2 { font-size: 1.3rem; } h3 { font-size: 1.05rem; }
     small, .muted { color: var(--muted); } .muted { font-size: .92rem; } .center { text-align: center; }
@@ -96,6 +108,94 @@
     .pips.mini .pip { width: .5rem; height: .5rem; border-width: 1.5px; }
     .pip.gain { animation: pip-gain .7s var(--ease) both; animation-delay: calc(var(--i) * 60ms); }
     .pip.lose { animation: pip-lose .8s ease both; animation-delay: calc(var(--i) * 60ms); }
+
+    /* The camp scene: the gods gathered around the fire; lit according to the phase. */
+    .camp {
+      position: relative; isolation: isolate; aspect-ratio: 2 / 1; margin: .55rem -16px .3rem; overflow: hidden;
+      background: center / cover no-repeat; box-shadow: inset 0 -12px 18px -12px rgb(0 0 0 / .45);
+    }
+    @media (min-width: 40rem) { .camp { margin: .6rem 0 .3rem; border-radius: .9rem; } }
+    .camp-tint { position: absolute; inset: 0; pointer-events: none; transition: background 1s; }
+    /* Multiply darkens and recolours the picture; the fire glow (screen) relights its centre. */
+    body[data-phase="night"] .camp-tint, body[data-phase="choose"] .camp-tint {
+      background: radial-gradient(circle at 51% 49%, rgb(120 130 200), rgb(45 55 130) 60%);
+      mix-blend-mode: multiply;
+    }
+    body[data-phase="evening"] .camp-tint {
+      background: linear-gradient(to bottom, rgb(255 190 140), rgb(190 120 160));
+      mix-blend-mode: multiply;
+    }
+    .camp-fire {
+      position: absolute; width: 26%; aspect-ratio: 1; transform: translate(-50%, -50%);
+      background: radial-gradient(circle, rgb(255 180 70 / .55), rgb(255 120 40 / .18) 38%, transparent 68%);
+      mix-blend-mode: screen; opacity: 0; transition: opacity 1s; pointer-events: none;
+    }
+    body[data-phase="night"] .camp-fire, body[data-phase="choose"] .camp-fire,
+    body[data-phase="evening"] .camp-fire { opacity: 1; animation: flicker 2.4s ease-in-out infinite; }
+    /* A spot is a point where the god's feet touch the ground. It makes no stacking context, so
+       gods further back (lower --z) are drawn behind those in front, and every name stays on top. */
+    .spot {
+      position: absolute; width: 0; height: 0; overflow: visible; background: none; border: 0;
+      box-shadow: none; padding: 0; margin: 0;
+    }
+    .spot:active { transform: scale(.94); }
+    .spot-body {
+      position: absolute; left: 0; bottom: -.1rem; transform: translateX(-50%); z-index: var(--z, 1);
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .spot .avatar {
+      width: 1.8rem; height: 1.8rem; font-size: .8rem; border: 2px solid var(--gold);
+      box-shadow: 0 3px 8px rgb(0 0 0 / .5); background-color: var(--surface);
+    }
+    .spot.me .avatar { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent), 0 3px 8px rgb(0 0 0 / .5); }
+    .spot.open .avatar { transform: scale(1.12); }
+    .spot.mortal .avatar { filter: grayscale(1) brightness(.85); }
+    .spot.away { opacity: .6; }
+    .spot .crown { position: absolute; top: -.95rem; font-size: .85rem; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
+    .spot-name {
+      position: absolute; left: 0; top: .15rem; transform: translateX(-50%); z-index: 2000; max-width: 4.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-size: .62rem; font-weight: 600; color: #fff; background: rgb(0 0 0 / .55); border-radius: 1rem; padding: 0 .35rem;
+    }
+    .faith-badge {
+      position: absolute; top: -.25rem; right: -.45rem; min-width: 1.1rem; height: 1.1rem; padding: 0 .2rem;
+      border-radius: 1rem; background: var(--accent); color: var(--accent-text); font-size: .68rem; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgb(0 0 0 / .4);
+    }
+    .faith-badge.gain { animation: badge-gain .8s var(--ease) both; }
+    .faith-badge.lose { animation: badge-lose .8s ease both; }
+    .spot-status {
+      position: absolute; top: 1.35rem; left: -.55rem; width: 1.05rem; height: 1.05rem; border-radius: 50%;
+      background: var(--surface); color: var(--text); font-size: .62rem; display: flex; align-items: center;
+      justify-content: center; box-shadow: 0 1px 3px rgb(0 0 0 / .4);
+    }
+    .spot-status.pop { animation: pop .5s var(--ease) both; }
+
+    /* Animated god sprites standing by the fire, hovering gently. Small, like the camp's scale. */
+    .camp { container-type: inline-size; --sprite-k: calc(100cqw / 1400 * .8); }
+    .figure { display: block; line-height: 0; animation: hover 2.6s ease-in-out var(--d, 0s) infinite alternate; }
+    img.sprite {
+      display: block; height: 3.3rem; width: auto; transition: filter .3s;
+      filter: drop-shadow(0 0 1px rgb(0 0 0 / .45));
+    }
+    .spot.me img.sprite { filter: drop-shadow(0 0 1px rgb(0 0 0 / .45)) drop-shadow(0 0 4px var(--accent)); }
+    .spot.open img.sprite { filter: drop-shadow(0 0 1px rgb(0 0 0 / .45)) drop-shadow(0 0 6px #fff); }
+    .spot.mortal img.sprite { filter: grayscale(1) brightness(.8); }
+    .spot.mortal .figure, .spot.mortal .spot-shadow { animation: none; }
+    .spot-shadow {
+      width: 70%; height: .4rem; margin-top: -.3rem; border-radius: 50%;
+      background: radial-gradient(closest-side, rgb(0 0 0 / .45), transparent);
+      animation: shadow 2.6s ease-in-out var(--d, 0s) infinite alternate;
+    }
+    .spot.me .spot-shadow { background: radial-gradient(closest-side, var(--accent), transparent); }
+    .spot.has-sprite .faith-badge {
+      top: -.3rem; right: -.5rem; min-width: .75rem; height: .75rem; padding: 0 .1rem; font-size: .5rem;
+    }
+    .spot.has-sprite .spot-status { top: .45rem; left: -.55rem; width: .75rem; height: .75rem; font-size: .45rem; }
+    .spot.has-sprite .crown { top: -.85rem; font-size: .7rem; }
+    .spot.has-sprite .spot-name { top: .05rem; max-width: 3.4rem; font-size: .5rem; padding: 0 .25rem; }
+    /* Gods share the scene's light: a touch darker and cooler at night, warmer at dusk. */
+    body[data-phase="night"] .figure, body[data-phase="choose"] .figure { filter: brightness(.82) saturate(.85); }
+    body[data-phase="evening"] .figure { filter: brightness(.92) sepia(.12); }
 
     .gods { display: flex; gap: .45rem; overflow-x: auto; padding: .7rem 0 .4rem; scrollbar-width: none; }
     .god { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: .15rem; min-width: 4.6rem; padding: .45rem .4rem; margin: 0; border-radius: .8rem; font-size: .85rem; }
@@ -208,7 +308,8 @@
     .finds li { padding: .45rem 0; border-bottom: 1px solid var(--line); } .finds li:last-child { border: 0; }
 
     .project .phead { display: flex; gap: .7rem; align-items: center; margin-bottom: .4rem; }
-    .project .picon { font-size: 2.2rem; } .project h2 { margin: 0; } .project .effect { font-size: .88rem; color: var(--muted); }
+    .project .picon { font-size: 2.2rem; }
+    .project .picon-img { width: 4rem; height: 4rem; border-radius: 50%; display: block; } .project h2 { margin: 0; } .project .effect { font-size: .88rem; color: var(--muted); }
     .req { display: flex; align-items: center; gap: .6rem; margin: .35rem 0; font-size: .9rem; }
     .req span:first-child { width: 7.5rem; font-weight: 600; white-space: nowrap; }
     .bar-track { flex: 1; height: .55rem; background: var(--surface-2); border-radius: 1rem; overflow: hidden; }
@@ -265,6 +366,13 @@
     @keyframes pledged { to { opacity: 0; transform: translateY(-70px) scale(.7); } }
     @keyframes taken { to { opacity: 0; transform: translateY(40px) scale(1.05); } }
     @keyframes dots { from { width: 0; } to { width: 1.2em; } }
+
+    @keyframes hover { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+    @keyframes shadow { from { transform: scale(1); opacity: 1; } to { transform: scale(.82); opacity: .7; } }
+    @keyframes flicker { 0%, 100% { opacity: .85; transform: translate(-50%, -50%) scale(1); } 50% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); } }
+    @keyframes badge-gain { 0% { transform: scale(.5); } 50% { transform: scale(1.45); box-shadow: 0 0 12px var(--accent); } 100% { transform: scale(1); } }
+    @keyframes badge-lose { 0% { background: var(--danger); transform: scale(1.4); } 30% { transform: translateX(-3px); } 55% { transform: translateX(3px); } 100% { transform: none; } }
+    @keyframes backdrop-in { from { opacity: 0; } }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation: none !important; transition: none !important; }

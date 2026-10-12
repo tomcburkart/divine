@@ -18,6 +18,13 @@ defeat = "The whole pantheon is mortal now. At least the sandwiches are good."
 # `image = "..."` on it; without its own picture it uses <section>/generic.webp if present,
 # otherwise its `icon`.
 
+# The camp scene at the top of the game screen (camp.webp in exile/, plus camp-wide.webp as
+# the menu backdrop). One spot per seat, in seat order, as [x, y] percentages of the
+# picture: the clearings around the fire. Character sprites will stand on these spots.
+[camp]
+fire = [51.1, 49.0]  # the gods stand on an ellipse around it (the clearings are for projects)
+ring = [19, 17]  # for 8 gods; fewer stand closer
+
 [settings]
 days = 8
 start_faith = 3
@@ -439,17 +446,50 @@ flavor = "Everyone agrees this is an excellent idea. Nobody remembers why."
 name = "Unexpected Rain"
 category = "weather"
 faith = -1
-copies = 2
 flavor = "Surely this will pass."
 story = """Just as everyone was settling down for the night, the sky opened without warning. Within seconds, the camp was soaked. One god attempted to command the clouds to stop and was deeply offended when they refused to listen."""
+
+[[events]]
+name = "Fancy Hail"
+category = "weather"
+faith = -1
+flavor = "Are these... gems? Ow. OW."
+story = """Halfway through the night it began to hail, but the hailstones were enormous, glittering and suspiciously gem-shaped. One god ran out with open arms to collect the treasure. It was not treasure. It was ice, and it was falling very fast."""
 
 [[events]]
 name = "Storm"
 category = "weather"
 faith = -3
-copies = 5
 flavor = "That sounds expensive."
 story = """Thunder shook the ground throughout the night. Lightning struck dangerously close to camp several times. One god claimed to be controlling the storm, right up until a tree fell directly onto their sleeping area."""
+
+[[events]]
+name = "Night of Endless Thunder"
+category = "weather"
+faith = -3
+flavor = "Can everyone please stop shouting?"
+story = """Thunder rolled across the sky all night without pause. Every time the gods thought it was finally over, another enormous boom shook the camp. By morning, nobody could agree whether the storm had actually been particularly strong or whether they had simply stopped being able to hear properly."""
+
+[[events]]
+name = "Wind With Opinions"
+category = "weather"
+faith = -3
+flavor = "Hold on to something. Not that."
+story = """A howling wind tore through camp, flattening the tents and carrying off a cooking pot, three sandals and most of a signpost. One god tried to reason with it. The wind took their laurel wreath as well, apparently out of spite."""
+
+[[events]]
+name = "Too Close for Comfort"
+category = "weather"
+faith = -3
+flavor = "That one had my name on it."
+story = """A bolt of lightning struck the very middle of the camp, missing the gods by a hair. Everyone screamed, including the god who later insisted it had been a warm greeting from an old friend. The ground smelled faintly of toast until morning."""
+
+[[events]]
+name = "Heat Wave"
+category = "weather"
+faith = -3
+flavor = "Who turned the sun up?"
+story = """The night never really cooled down. By midnight the air was stifling, by morning everyone was exhausted, and one god had spent several hours arguing with the sun. The sun declined to comment."""
 
 [[events]]
 name = "A Very Good Sunrise"
@@ -469,9 +509,15 @@ story = """Nothing happened. Several gods found this deeply suspicious and staye
 name = "The Worst Mosquitoes"
 category = "wildlife"
 faith = -2
-copies = 2
 flavor = "Why are they so large?"
 story = """A swarm of mosquitoes descended on the camp. They seemed particularly interested in divine blood, perhaps because it tastes better. By morning, several gods had enormous bites and one had declared mosquitoes a mortal enemy."""
+
+[[events]]
+name = "Snakes!"
+category = "wildlife"
+faith = -2
+flavor = "Why did it have to be snakes?"
+story = """When the gods went to fetch dinner, the supply pile hissed at them. Snakes had moved in overnight: in the jars, in the baskets, and in one god's sleeping roll. That god spent the rest of the night on top of a rock, refusing to come down."""
 
 [[events]]
 name = "Wild Boar"
@@ -493,9 +539,15 @@ story = """Someone found a bush covered in beautiful glowing berries. Naturally,
 name = "The Unreasonably Loud Frog"
 category = "wildlife"
 faith = -1
-copies = 2
 flavor = "RIBBIT."
 story = """A frog appeared near the camp during the night and proceeded to make an astonishing amount of noise. Nobody slept properly. By sunrise, one god had sworn revenge against the entire amphibian kingdom."""
+
+[[events]]
+name = "Quack Quack"
+category = "wildlife"
+faith = -1
+flavor = "QUACK."
+story = """A flock of ducks discovered the camp during the night and apparently decided that it was the ideal place for a very loud conversation. The gods tried ignoring them. The ducks interpreted this as encouragement and continued until sunrise."""
 
 [[events]]
 name = "Raccoons of Unusual Confidence"
@@ -532,9 +584,15 @@ story = """Somewhere nearby, a group of mortals began praying. Nobody could make
 name = "The Mortals Are Angry"
 category = "mortals"
 faith = -1
-copies = 2
 flavor = "Perhaps we deserve this."
 story = """A group of mortals gathered nearby and loudly complained about the gods. The complaints were surprisingly specific. Several gods recognized their own names being mentioned and insisted that the accusations were completely unfounded."""
+
+[[events]]
+name = "The Boy Who Cried Wolf"
+category = "mortals"
+faith = -1
+flavor = "WOLF! (Probably.)"
+story = """A shepherd boy on the next hill shouted 'Wolf!' at regular intervals all night. Each time, the gods leapt up, ready to be heroic, and each time there was no wolf. Around dawn there finally was a wolf. By then nobody got up."""
 
 [[events]]
 name = "Suspiciously Generous Mortal"
@@ -634,9 +692,15 @@ story = """Just as everyone was falling asleep, the ground began shaking underne
 name = "Unscheduled Volcano"
 category = "accident"
 faith = -3
-copies = 2
 flavor = "Was that there yesterday?"
 story = """A small volcano appeared in the distance overnight. Nobody remembers seeing it before. It produced a modest amount of smoke and an impressive amount of panic before going quiet again."""
+
+[[events]]
+name = "Mind the Gap"
+category = "accident"
+faith = -3
+flavor = "Has that always been there?"
+story = """With a terrible crack, the ground split open right through the middle of camp. Half the supplies fell in, half the gods ended up on the wrong side, and each half blamed the other. The gap is still there. It appears to be getting comfortable."""
 
 [[events]]
 name = "The Hot Spring"

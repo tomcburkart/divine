@@ -141,7 +141,9 @@ cli/, simulate.py, agents/
 - **Themes are data.** Names, flavour, stories, icons and images go in the TOML files and
   the theme's asset folder (`scenarios/exile/`), never in Python or TypeScript. Pictures
   are found automatically as `<section>/<id>.webp` (e.g. `perks/god-of-war.webp`), falling
-  back to `<section>/generic.webp`. To cut a new collage of
+  back to `<section>/generic.webp`. The camp picture, its fire and the ring of gods around it are in
+  the theme's `[camp]` section; the client draws each god's animated sprite
+  (`sprites/<perk-id>/1.webp`, …, cut with `scripts/cut_sprites.py`) on that ring. To cut a new collage of
   round pictures, use `scripts/crop_collage.py` (see `docs/architecture.md`). Rules text is generated from mechanical fields, so don't write it in
   TOML. Never rename ids in `placeholder.toml`, because the tests use them.
 - **Animations** (`web/src/main.ts`) must only play for what changed: add classes based on
