@@ -1,0 +1,16 @@
+# Only what `pip install .` needs: pyproject.toml, README.md, the licenses and src/.
+# Leading slashes: top-level only (src/divine/web is needed, /web is the TypeScript source).
+/.git
+/.github
+/.venv
+**/__pycache__
+/.mypy_cache
+/.pytest_cache
+/.ruff_cache
+**/.DS_Store
+/docs
+/resources
+/scripts
+/tests
+/web
+/uv.lock

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import socket
+from pathlib import Path
 from typing import Any
 
 from ..engine import Game, InvalidAction, Scenario, action_to_dict
@@ -18,6 +20,16 @@ def _lan_ip() -> str:
             return str(s.getsockname()[0])
     except OSError:
         return "127.0.0.1"
+
+
+def _public_url(host: str, port: int) -> str | None:
+    """The address other devices should open, if this machine can tell. Inside a container
+    it only sees the container's own address, so it needs DIVINE_PUBLIC_URL."""
+    if url := os.environ.get("DIVINE_PUBLIC_URL"):
+        return url.rstrip("/")
+    if Path("/.dockerenv").exists() or Path("/run/.containerenv").exists():
+        return None
+    return f"http://{_lan_ip() if host == '0.0.0.0' else host}:{port}"
 
 
 def cmd_simulate(
@@ -84,10 +96,17 @@ def cmd_server(scenario: Scenario, host: str, port: int) -> None:
     from ..server.app import create_app
     from ..server.rooms import RoomManager
 
-    ip = _lan_ip() if host == "0.0.0.0" else host
+    url = _public_url(host, port)
     print(f"Theme: {scenario.name} ({scenario.id})")
-    print(f"Open on this machine or on phones on the same network: http://{ip}:{port}")
-    uvicorn.run(create_app(RoomManager(scenario)), host=host, port=port)
+    if url:
+        print(f"Open on this machine or on phones on the same network: {url}")
+    else:
+        print(
+            f"Running in a container. Open http://localhost:{port} on this computer, and "
+            f"http://<this computer's network address>:{port} on phones. Set DIVINE_PUBLIC_URL "
+            "to show that address in the lobby."
+        )
+    uvicorn.run(create_app(RoomManager(scenario), public_url=url), host=host, port=port)
 
 
 def main(argv: list[str] | None = None) -> None:

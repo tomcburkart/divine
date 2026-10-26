@@ -32,7 +32,7 @@ uv run divine server                      # LAN server on 0.0.0.0:8000, prints p
 uv run divine play --players 2            # terminal hot-seat
 uv run divine simulate --games 1000 --players 2,4,6 --team idle --team steward --difficulty 6
                                           # balance benchmark (see docs/balance.md)
-cd web && npm install && npm run build    # recompile web/src/main.ts -> web/static/main.js
+cd web && npm install && npm run build    # recompile web/src/main.ts -> src/divine/web/static/main.js
 ```
 
 Run pytest, ruff and mypy before considering a change done. For UI changes, also run the
@@ -102,11 +102,23 @@ cli/, simulate.py, agents/
 
 ### Web client (`web/`)
 
-- Framework-free TypeScript, no bundler. **`web/static/main.js` is committed build output** so
-  the server runs without Node — after editing `web/src/main.ts`, run `npm run build` and commit
-  both files.
-- `app.py` locates `web/` via `Path(__file__).parents[3]`, so the server only finds the client
-  when run from a source checkout (fine with `uv run`, breaks if installed as a wheel).
+- Framework-free TypeScript, no bundler. The source is `web/src/main.ts`; the page
+  (`index.html`, with all styles) and the build output live inside the package in
+  `src/divine/web/`, so an installed wheel serves them too. **`src/divine/web/static/main.js`
+  is committed build output** so the server runs without Node — after editing
+  `web/src/main.ts`, run `npm run build` and commit both files.
+
+### Distribution
+
+- The wheel must stay self-contained: theme assets and `src/divine/web/` ship inside the
+  package (check with `uv build` and serving from an installed copy). The sdist lists its
+  files explicitly in `pyproject.toml`, anchored with `/` so nothing in `web/node_modules`
+  sneaks in.
+- `Dockerfile` installs the package and runs `divine server`; `.github/workflows/docker.yml`
+  publishes it to `ghcr.io/tomcburkart/divine`. `.github/workflows/ci.yml` runs the checks.
+- A container can't see the host's network address, so `divine server` reads
+  `DIVINE_PUBLIC_URL`; `/api/scenario` hands it (or the detected LAN address) to the lobby.
+- Licenses: code MIT (`LICENSE`), theme content and art CC BY-NC 4.0 (`LICENSE-CONTENT`).
 
 ## Adding or changing a mechanic — checklist
 

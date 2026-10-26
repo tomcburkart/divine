@@ -204,10 +204,24 @@ each player their own `state_view`; no rules live there.
   - Every disconnected god who still owes a day plan locks in `Sacrifice(0)`. This covers
     both gods absent at dawn and gods who drop out mid-day.
 
-## Frontend (`web/`)
+## Distribution
 
-Framework-free TypeScript (`src/main.ts`, compiled to committed `static/main.js`). Styles are
-inline in `index.html`, with colour tokens re-themed per phase via `body[data-phase]`.
+- **Package:** the wheel holds the engine, server, themes with their artwork, and the web
+  client (`src/divine/web/`), so `uvx --from git+<repo> divine server` or an installed copy
+  serves the whole game. `app.py` finds the client next to itself.
+- **Docker:** `Dockerfile` (Python slim, non-root user) installs the package; the
+  `docker.yml` workflow builds it for amd64 and arm64 and pushes it to GHCR (`latest` from
+  `main`, versions from `v*` tags).
+- **Join address:** `divine server` passes the address others should open
+  (`DIVINE_PUBLIC_URL`, otherwise the detected LAN address, none inside a container) to
+  `create_app(public_url=...)`; `/api/scenario` returns it as `url`, and the lobby shows it
+  instead of `localhost`.
+
+## Frontend (`web/` and `src/divine/web/`)
+
+Framework-free TypeScript (`web/src/main.ts`, compiled to the committed
+`src/divine/web/static/main.js`). The page and the build output sit inside the Python package
+so an installed copy can serve them. Styles are inline in `src/divine/web/index.html`, with colour tokens re-themed per phase via `body[data-phase]`.
 - **The camp scene** (`campScene`) places each god on the ring around the fire
   (`ringSpot`). A `.spot` is the point under the god's feet and makes no stacking
   context, so gods further back are drawn behind those in front (`--z`) and every name

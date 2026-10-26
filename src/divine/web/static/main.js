@@ -322,11 +322,24 @@ function difficultyPanel() {
     <input id="difficulty" type="range" min="0" max="10" step="0.5" value="${difficulty}" aria-label="Difficulty">
     <small class="hint muted">Higher: bad nights come sooner and projects cost more. Adjusts to the number of gods.</small></label>`;
 }
+/** Where the others should go. "localhost" only works on the host's own machine. */
+function joinHint() {
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    let where = local ? "" : location.host;
+    try {
+        if (joinUrl)
+            where = new URL(joinUrl).host;
+    }
+    catch { /* keep the page's address */ }
+    return where
+        ? `Others open <b>${esc(where)}</b> and join with this code.`
+        : `Others open this computer's network address, port <b>${esc(location.port || "80")}</b>, and join with this code.`;
+}
 function lobbyScreen() {
     const meReady = seats.find((p) => p.id === you)?.ready;
     return `<div class="home lobby">
     <p class="muted">Room code</p><div class="code">${esc(roomId)}</div>
-    <p class="muted">Others open <b>${esc(location.host)}</b> and join with this code.</p>
+    <p class="muted">${joinHint()}</p>
     <ul class="seats">${seats.map((p) => `<li class="${fx.newSeats.has(p.id) ? "enter" : ""}"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>${esc(p.name)}${p.id === you ? " <small>(you)</small>" : ""}<span class="ready">${p.ready ? "✔ ready" : "…"}</span></li>`).join("")}</ul>
     ${difficultyPanel()}
     ${meReady ? `<p class="muted waiting">Waiting for everyone to be ready</p>` : `<button id="ready" class="primary big">I'm ready</button>`}
@@ -742,8 +755,10 @@ function bind() {
 }
 /** The running theme's tagline and menu backdrop (the camp, behind home, lobby, game over). */
 let tagline = "";
+let joinUrl = null; // the address phones should open, if the server knows it
 fetch("/api/scenario").then((r) => r.json()).then((s) => {
     tagline = s.tagline;
+    joinUrl = s.url ?? null;
     const el = document.getElementById("tagline");
     if (el)
         el.textContent = tagline;

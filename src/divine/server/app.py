@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from . import protocol
 from .rooms import GameRoom, RoomError, RoomManager
 
-WEB_DIR = Path(__file__).resolve().parents[3] / "web"
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"  # index.html and the built client
 
 
 class Connections:
@@ -43,16 +43,23 @@ def lobby_message(room: GameRoom) -> dict[str, Any]:
     )
 
 
-def create_app(manager: RoomManager | None = None) -> FastAPI:
+def create_app(manager: RoomManager | None = None, public_url: str | None = None) -> FastAPI:
+    """``public_url`` is the address other devices should open, shown in the lobby."""
     app = FastAPI(title="divine")
     manager = manager or RoomManager()
     conns: dict[str, Connections] = {}
 
     @app.get("/api/scenario")
-    def scenario_info() -> dict[str, str]:
+    def scenario_info() -> dict[str, str | None]:
         s = manager.scenario
         backdrop = (s.camp.backdrop or s.camp.image) if s.camp else ""
-        return {"id": s.id, "name": s.name, "tagline": s.tagline, "backdrop": backdrop}
+        return {
+            "id": s.id,
+            "name": s.name,
+            "tagline": s.tagline,
+            "backdrop": backdrop,
+            "url": public_url,
+        }
 
     @app.post("/api/rooms")
     def create_room() -> dict[str, str]:

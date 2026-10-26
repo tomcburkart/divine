@@ -194,3 +194,26 @@ def test_leader_sets_difficulty_before_the_start():
     assert room.game is not None and room.game.state.difficulty == 7.2
     with pytest.raises(RoomError, match="started"):
         room.set_difficulty(a, 1)
+
+
+def test_lobby_learns_where_others_should_join(monkeypatch: pytest.MonkeyPatch):
+    from divine.cli.main import _public_url
+
+    with TestClient(create_app(public_url="http://192.168.1.20:8000")) as c:
+        assert c.get("/api/scenario").json()["url"] == "http://192.168.1.20:8000"
+    with TestClient(create_app()) as c:
+        assert c.get("/api/scenario").json()["url"] is None
+    monkeypatch.setenv("DIVINE_PUBLIC_URL", "http://10.0.0.5:9000/")
+    assert _public_url("0.0.0.0", 8000) == "http://10.0.0.5:9000"
+    monkeypatch.delenv("DIVINE_PUBLIC_URL")
+    assert _public_url("127.0.0.1", 8000) == "http://127.0.0.1:8000"
+
+
+def test_installed_package_ships_the_web_client():
+    from divine.server import app as server_app
+
+    assert (server_app.WEB_DIR / "index.html").is_file()
+    assert (server_app.WEB_DIR / "static" / "main.js").is_file()
+    with TestClient(create_app()) as c:
+        assert c.get("/").status_code == 200
+        assert c.get("/static/main.js").status_code == 200
