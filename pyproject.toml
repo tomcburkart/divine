@@ -35,8 +35,9 @@ packages = ["src/divine"]  # includes the theme assets and the built web client
 [tool.hatch.build.targets.sdist]
 include = [  # anchored, so nothing matches inside web/node_modules
     "/src", "/tests", "/docs", "/scripts", "/README.md", "/CLAUDE.md", "/LICENSE",
-    "/LICENSE-CONTENT", "/uv.lock", "/web/src", "/web/README.md", "/web/package.json",
-    "/web/package-lock.json", "/web/tsconfig.json",
+    "/LICENSE-CONTENT", "/uv.lock", "/web/src", "/web/scripts", "/web/README.md",
+    "/web/THIRD-PARTY-NOTICES.md", "/web/package.json", "/web/package-lock.json",
+    "/web/tsconfig.json",
 ]
 
 [tool.pytest.ini_options]

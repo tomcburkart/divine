@@ -1,6 +1,19 @@
 {
   "name": "divine-web",
   "private": true,
-  "scripts": { "build": "tsc -p ." },
-  "devDependencies": { "typescript": "^5.4.0" }
+  "scripts": {
+    "build": "tsc -p .",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0"
+  },
+  "dependencies": {
+    "jsqr": "1.4.0",
+    "pyodide": "0.27.8",
+    "qrcode-generator": "2.0.4"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }

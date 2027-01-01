@@ -1,11 +1,24 @@
-// Thin view/controller: renders the server's per-player view and forwards the server-supplied
-// legal actions. No game rules here.
-type Json = Record<string, any>;
+// Thin view/controller: renders the hub's per-player view and forwards the hub-supplied
+// legal actions. No game rules here. The hub is the Python server (server mode) or the host
+// phone (static mode); transport.ts hides which.
+import type { Host, Saved } from "./host.js";
+import { answerInvite, Peer, qrSvg, scan } from "./pairing.js";
+import { Json, LocalTransport, PeerTransport, Transport, WsTransport } from "./transport.js";
 
 const app = document.getElementById("app")!;
 const toastEl = document.getElementById("toast")!;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let ws: WebSocket | null = null;
+let conn: Transport | null = null;
+/** "server": a Python server hosts (WebSocket); "static": one phone hosts (WebRTC). */
+let mode: "server" | "static" = "server";
+let scenarioId = "";
+/** Static mode: the in-browser hub, on the host phone only. */
+let host: Host | null = null;
+let paused = false;
+let pairOpen = false;  // the host's "Pair a phone" panel during a game
+/** Static mode, joining phone: our answer code, waiting for the host to scan it. */
+let answering: { code: string; svg: string; cancel: () => void } | null = null;
+let lastError = "";
 let roomId = "";
 let myName = "";
 let seats: Json[] = [];
@@ -77,7 +90,7 @@ function esc(s: unknown): string {
 }
 
 function send(msg: Json): void {
-  ws?.send(JSON.stringify({ v: 3, ...msg }));
+  conn?.send(msg);
 }
 
 function toast(message: string, kind = ""): void {
@@ -96,64 +109,208 @@ function storage(key: string, value?: string): string | null {
 }
 
 // --- Joining and leaving -------------------------------------------------------------------
+// Every connection starts with the hub's `room_info`; from there joining works the same over
+// every transport: a new seat in the lobby, our own seat back, or a free seat to take over.
 
-async function enterRoom(code: string): Promise<void> {
+/** Server mode: connect to a room by its code. */
+function enterRoom(code: string): void {
   roomId = code;
   history.replaceState(null, "", `?room=${encodeURIComponent(code)}`);  // reloads rejoin
-  let info: Json;
-  try { info = await (await fetch(`/api/rooms/${code}`)).json(); }
-  catch { return home("Could not reach the server."); }
-  if (!info.exists) return home(`No room called ${code}.`);
-  const stored = sessionStorage.getItem(pidKey(code));
-  if (!info.started) return connect(stored);
-  const free: Json[] = info.players.filter((p: Json) => !p.connected);
-  if (free.some((p) => p.id === stored)) return connect(stored);
+  attach(new WsTransport(code));
+}
+
+function attach(t: Transport): void {
+  conn?.close();
+  conn = t;
+  leaving = false;
+  lostConnection = false;
+  lastError = "";
+  you = null;
+  t.onmessage = onMessage;
+  t.onclose = () => {
+    if (conn !== t) return;
+    conn = null;
+    keepAwake();
+    if (leaving) return;
+    lostConnection = true;
+    if (view || you) render(); else home(lastError || "Could not join that room.");
+  };
+  keepAwake();
+}
+
+function onMessage(m: Json): void {
+  if (m.type === "room_info") return onRoomInfo(m);
+  if (m.type === "error") {
+    toast(m.message, "error");
+    if (!you) { lastError = m.message === "no such room" ? `No room called ${roomId}.` : m.message; return; }
+  }
+  if (m.you) { you = m.you; sessionStorage.setItem(pidKey(roomId), m.you); }
+  if (m.players) seats = m.players;
+  if (m.seats) seats = m.seats;
+  if (typeof m.difficulty === "number") difficulty = m.difficulty;
+  if (typeof m.paused === "boolean") paused = m.paused;
+  if (!you) return;
+  fx = noFx();
+  const seatIds = new Set(seats.map((p) => p.id as string));
+  for (const id of seatIds) if (!prevSeatIds.has(id)) fx.newSeats.add(id);
+  prevSeatIds = seatIds;
+  if (m.type === "game_state") {
+    fx = { ...diff(view, m.view), newSeats: fx.newSeats };
+    view = m.view;
+    legal = m.legal_actions;
+    if (view!.phase !== "day") sacrificeChoice = null;
+  }
+  render();
+}
+
+/** Sent when we connect, and again while we haven't joined whenever the seats change. */
+function onRoomInfo(m: Json): void {
+  roomId = m.room_id;
+  paused = m.paused;
+  if (you) return;
+  const stored = host ? host.me : sessionStorage.getItem(pidKey(roomId));
+  if (!m.started) return join(stored);
+  const free: Json[] = m.players.filter((p: Json) => !p.connected);
+  if (stored && free.some((p) => p.id === stored)) return join(stored);
   seatPicker(free);
 }
 
-function connect(playerId: string | null): void {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  leaving = false;
-  lostConnection = false;
-  ws = new WebSocket(`${proto}://${location.host}/ws/${roomId}`);
-  ws.onopen = () => send({ type: "join_game", name: myName, player_id: playerId });
-  ws.onmessage = (ev) => {
-    const m: Json = JSON.parse(ev.data);
-    if (m.type === "error") toast(m.message, "error");
-    if (m.you) { you = m.you; sessionStorage.setItem(pidKey(roomId), m.you); }
-    if (m.players) seats = m.players;
-    if (m.seats) seats = m.seats;
-    if (typeof m.difficulty === "number") difficulty = m.difficulty;
-    fx = noFx();
-    const seatIds = new Set(seats.map((p) => p.id as string));
-    for (const id of seatIds) if (!prevSeatIds.has(id)) fx.newSeats.add(id);
-    prevSeatIds = seatIds;
-    if (m.type === "game_state") {
-      fx = { ...diff(view, m.view), newSeats: fx.newSeats };
-      view = m.view;
-      legal = m.legal_actions;
-      if (view!.phase !== "day") sacrificeChoice = null;
-    }
-    render();
-  };
-  ws.onclose = () => {
-    ws = null;
-    if (leaving) return;
-    lostConnection = true;
-    if (view || you) render(); else home("Could not join that room.");
-  };
+function join(playerId: string | null): void {
+  send({ type: "join_game", name: myName, player_id: playerId });
 }
 
-/** Leave the room for good: the seat becomes free and this tab forgets it. */
+/** Leave the room for good: the seat becomes free and this tab forgets it. On the host
+ * phone this ends hosting, and with it the game for everyone. */
 function leave(): void {
   leaving = true;
-  send({ type: "leave_game" });
-  ws?.close();
+  if (you) send({ type: "leave_game" });
+  conn?.close();
+  conn = null;
   sessionStorage.removeItem(pidKey(roomId));
-  ws = null; view = null; legal = []; seats = []; you = null; prevSeatIds = new Set();
-  menuOpen = false; godOpen = null; sacrificeChoice = null;
+  if (host) {
+    host.stop();
+    host = null;
+    window.removeEventListener("beforeunload", warnBeforeUnload);
+  }
+  view = null; legal = []; seats = []; you = null; prevSeatIds = new Set(); paused = false;
+  menuOpen = false; godOpen = null; sacrificeChoice = null; pairOpen = false;
   history.replaceState(null, "", location.pathname);
+  keepAwake();
   home();
+}
+
+/** Keep the screen on while connected: a sleeping phone drops out of the game. */
+let wakeLock: { release(): Promise<void> } | null = null;
+function keepAwake(): void {
+  const want = conn !== null && document.visibilityState === "visible";
+  const nav = navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void>; onrelease: unknown }> } };
+  if (want && !wakeLock && nav.wakeLock) {
+    nav.wakeLock.request("screen").then((lock) => {
+      if (conn === null) return void lock.release();
+      wakeLock = lock;
+      lock.onrelease = () => { wakeLock = null; };
+    }).catch(() => undefined);
+  } else if (!want && wakeLock) {
+    wakeLock.release().catch(() => undefined);
+    wakeLock = null;
+  }
+}
+document.addEventListener("visibilitychange", keepAwake);
+
+function warnBeforeUnload(ev: BeforeUnloadEvent): void {
+  ev.preventDefault();  // the game lives on this phone: closing the page pauses it for everyone
+}
+
+// --- Static mode: hosting and pairing ------------------------------------------------------
+
+function loading(text: string): void {
+  document.body.dataset.phase = "home";
+  app.innerHTML = `<div class="home enter"><h2 class="center">${esc(text)}</h2><p class="muted center waiting">This takes a few seconds the first time.</p></div>`;
+}
+
+async function startHosting(saved: Saved | null): Promise<void> {
+  loading("Waking the gods…");
+  try {
+    const { Host } = await import("./host.js");
+    host = await Host.start(scenarioId, loading);
+  } catch (err) {
+    host = null;
+    return home(`Could not start hosting: ${err instanceof Error ? err.message : err}`);
+  }
+  host.onchange = () => { if (conn && you) render(); };
+  if (saved) host.restore(saved); else host.create();
+  roomId = host.roomId;
+  window.addEventListener("beforeunload", warnBeforeUnload);
+  host.newInvite().catch((err) => toast(`No invite: ${err.message}`, "error"));
+  attach(new LocalTransport(host));
+}
+
+/** Joining phone: scan the host's invite, show our answer, wait for the host to scan it. */
+async function joinByScan(): Promise<void> {
+  const invite = await scan("Scan the invite on the host's phone");
+  if (!invite) return;
+  let answer;
+  try { answer = await answerInvite(invite); }
+  catch (err) { return void toast(err instanceof Error ? err.message : String(err), "error"); }
+  answering = { code: answer.code, svg: await qrSvg(answer.code), cancel: answer.cancel };
+  const mine = answering;
+  answerScreen();
+  answer.connected.then((peer: Peer) => {
+    if (answering !== mine) return;
+    answering = null;
+    view = null;
+    attach(new PeerTransport(peer.pc, peer.channel));
+  }).catch(() => undefined);
+}
+
+function answerScreen(): void {
+  if (!answering) return;
+  document.body.dataset.phase = "home";
+  app.innerHTML = `<div class="home enter pair center">
+    <h2>Now the host scans this</h2>
+    <p class="muted">On the host's phone: <b>Scan their answer</b> (in the lobby, or ☰ → Pair a phone).</p>
+    <div class="qr">${answering.svg}</div>
+    <button data-ui="copy-answer" class="small">Copy code</button>
+    <p class="muted waiting">Waiting for the host</p>
+    <button data-ui="cancel-answer" class="link">Cancel</button></div>`;
+  bind();
+}
+
+async function scanAnswer(): Promise<void> {
+  if (!host) return;
+  const code = await scan("Scan the answer on their phone");
+  if (!code || !host) return;
+  try {
+    await host.acceptAnswer(code);
+    toast("Connected! 🎉", "celebrate");
+  } catch (err) {
+    toast(err instanceof Error ? err.message : String(err), "error");
+  }
+}
+
+function copy(text: string): void {
+  const fallback = () => void window.prompt("Copy this code:", text);
+  if (!navigator.clipboard) return fallback();
+  navigator.clipboard.writeText(text).then(() => toast("Copied"), fallback);
+}
+
+/** The host's invite: how another phone joins (or rejoins) the game. */
+function pairPanel(): string {
+  if (!host) return "";
+  return `<section class="pair center enter"><h3>Invite a phone</h3>
+    <ol class="muted steps"><li>On their phone, open <b>${esc(location.host + location.pathname)}</b>, tap <b>Join a game</b> and scan this.</li>
+    <li>Then scan the code their phone shows.</li></ol>
+    <div class="qr">${host.invite ? host.invite.svg : `<p class="muted waiting">Preparing an invite</p>`}</div>
+    ${host.invite ? `<button data-ui="copy-invite" class="small">Copy invite</button>` : ""}
+    <button data-ui="scan-answer" class="primary big">📷 Scan their answer</button></section>`;
+}
+
+/** Shown while a restored game waits for everyone to pair again. */
+function pausedBanner(): string {
+  if (!paused) return "";
+  return host
+    ? `<div class="banner warn">⏸ Game restored. It waits while everyone pairs again, so nobody sits out by accident. <button data-ui="resume" class="small primary">▶ Continue</button></div>`
+    : `<div class="banner">⏸ Paused: waiting for the host to continue.</div>`;
 }
 
 // --- Small building blocks -----------------------------------------------------------------
@@ -196,7 +353,8 @@ function pips(faith: number, max: number, cls = "", change?: [number, number]): 
 }
 
 const icon = (c: Json) => c.icon || KIND_ICON[c.kind] || "";
-const asset = (path: string) => `/assets/${encodeURI(path)}`;
+/** Theme pictures, relative to the page so the site also works in a sub-folder. */
+const asset = (path: string) => `assets/${encodeURI(path)}`;
 /** The item's picture if it has one, otherwise its emoji icon. */
 const art = (c: Json, cls: string) =>
   c.image ? `<img class="${cls}" src="${asset(c.image)}" alt="" loading="lazy">` : icon(c);
@@ -245,16 +403,22 @@ function cost(reqs: Json[]): string {
 function render(): void {
   dealIndex = 0;
   document.body.dataset.phase = view ? (view.status === "in_progress" ? view.phase : "over") : "home";
-  app.innerHTML = (lostConnection
-    ? `<div class="banner warn">Connection lost. <button data-ui="reconnect" class="small">Reconnect</button></div>` : "") +
-    (view ? gameScreen(view) : lobbyScreen());
+  app.innerHTML = lostBanner() + pausedBanner() + (view ? gameScreen(view) : lobbyScreen());
   bind();
   // Progress bars start at their old width and grow to the new one.
   requestAnimationFrame(() => app.querySelectorAll<HTMLElement>("[data-w]").forEach((el) => { el.style.width = el.dataset.w!; }));
   fx = noFx();  // local re-renders must not replay animations
 }
 
+function lostBanner(): string {
+  if (!lostConnection) return "";
+  return mode === "static"
+    ? `<div class="banner warn">Connection to the host lost. Ask them for a new invite (☰ → Pair a phone). <button data-ui="scan-again" class="small">📷 Scan it</button></div>`
+    : `<div class="banner warn">Connection lost. <button data-ui="reconnect" class="small">Reconnect</button></div>`;
+}
+
 function home(message = ""): void {
+  if (mode === "static") return staticHome(message);
   document.body.dataset.phase = "home";
   const initial = new URLSearchParams(location.search).get("room") ?? "";
   myName = myName || storage("name") || "";
@@ -274,7 +438,7 @@ function home(message = ""): void {
   document.getElementById("create")!.onclick = async () => {
     readName();
     try {
-      const r = await (await fetch("/api/rooms", { method: "POST" })).json();
+      const r = await (await fetch("api/rooms", { method: "POST" })).json();
       enterRoom(r.room_id);
     } catch { home("Could not reach the server."); }
   };
@@ -285,17 +449,53 @@ function home(message = ""): void {
   };
 }
 
+/** Static mode: one phone hosts, the others join by scanning its invite. */
+function staticHome(message: string): void {
+  document.body.dataset.phase = "home";
+  myName = myName || storage("name") || "";
+  const saved = savedHostGame();
+  app.innerHTML = `<div class="home enter">
+    <h1 class="title">Divine</h1>
+    <p class="tagline" id="tagline">${esc(tagline) || "&nbsp;"}</p>
+    ${message ? `<p class="error">${esc(message)}</p>` : ""}
+    <label>Your name<input id="name" maxlength="24" autocomplete="nickname" value="${esc(myName)}"></label>
+    ${saved ? `<button id="resume" class="primary big">Resume the saved game</button>` : ""}
+    <button id="host" class="${saved ? "" : "primary "}big">Host a game</button>
+    <p class="or">or</p>
+    <button id="scanjoin" class="big">📷 Join a game</button>
+    <p class="muted">Everyone on the same Wi-Fi. One phone hosts the game and must keep this page open.</p>
+  </div>`;
+  const readName = () => {
+    myName = (document.getElementById("name") as HTMLInputElement).value.trim() || "Player";
+    storage("name", myName);
+  };
+  document.getElementById("resume")?.addEventListener("click", () => { readName(); startHosting(saved); });
+  document.getElementById("host")!.onclick = () => {
+    if (saved && !window.confirm("Start a new game? The saved one will be forgotten.")) return;
+    readName();
+    startHosting(null);
+  };
+  document.getElementById("scanjoin")!.onclick = () => { readName(); joinByScan(); };
+}
+
+/** The host's saved game, without loading the (large) hosting code. */
+function savedHostGame(): Saved | null {
+  try {
+    const raw = localStorage.getItem("divine-host");
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
 function seatPicker(free: Json[]): void {
   document.body.dataset.phase = "home";
-  app.innerHTML = `<div class="home enter"><h2>Room ${esc(roomId)} is already playing</h2>` + (free.length
+  app.innerHTML = `<div class="home enter"><h2>${mode === "static" ? "This game" : `Room ${esc(roomId)}`} is already playing</h2>` + (free.length
     ? `<p>Which god are you taking over?</p><div class="stack">` +
       free.map((p) => `<button class="big" data-seat="${esc(p.id)}">${esc(p.name)}</button>`).join("") + `</div>`
-    : `<p>Every seat is taken right now.</p><button id="retry" class="big">Check again</button>`) +
+    : `<p>Every seat is taken right now.</p><p class="muted waiting">Waiting for a seat to come free</p>`) +
     `<button id="back" class="link">Back</button></div>`;
   app.querySelectorAll<HTMLButtonElement>("button[data-seat]").forEach((b) =>
-    b.addEventListener("click", () => connect(b.dataset.seat!)));
-  document.getElementById("retry")?.addEventListener("click", () => enterRoom(roomId));
-  document.getElementById("back")!.addEventListener("click", () => home());
+    b.addEventListener("click", () => join(b.dataset.seat!)));
+  document.getElementById("back")!.addEventListener("click", () => leave());
 }
 
 /** Names for the 0-10 difficulty scale (see docs/balance.md for the win rates). */
@@ -313,6 +513,7 @@ function difficultyPanel(): string {
 
 /** Where the others should go. "localhost" only works on the host's own machine. */
 function joinHint(): string {
+  if (mode === "static") return host ? "" : "Waiting for the host to let everyone in.";
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   let where = local ? "" : location.host;
   try { if (joinUrl) where = new URL(joinUrl).host; } catch { /* keep the page's address */ }
@@ -324,12 +525,15 @@ function joinHint(): string {
 function lobbyScreen(): string {
   const meReady = seats.find((p) => p.id === you)?.ready;
   return `<div class="home lobby">
-    <p class="muted">Room code</p><div class="code">${esc(roomId)}</div>
+    ${mode === "server" ? `<p class="muted">Room code</p><div class="code">${esc(roomId)}</div>` : `<h2 class="center">The gods gather</h2>`}
     <p class="muted">${joinHint()}</p>
     <ul class="seats">${seats.map((p) => `<li class="${fx.newSeats.has(p.id) ? "enter" : ""}"><span class="avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>${esc(p.name)}${p.id === you ? " <small>(you)</small>" : ""}<span class="ready">${p.ready ? "✔ ready" : "…"}</span></li>`).join("")}</ul>
     ${difficultyPanel()}
     ${meReady ? `<p class="muted waiting">Waiting for everyone to be ready</p>` : `<button id="ready" class="primary big">I'm ready</button>`}
-    <button data-ui="leave" class="link">Leave</button>
+    ${pairPanel()}
+    ${host
+      ? `<button data-ui="leave" class="link" data-confirm="Stop hosting? Everyone is sent home.">Stop hosting</button>`
+      : `<button data-ui="leave" class="link">Leave</button>`}
   </div>`;
 }
 
@@ -345,7 +549,7 @@ function gameScreen(v: Json): string {
   if (v.phase !== "evening" && me.hand.length) {
     main += `<h3>Your cards</h3><div class="cards">${me.hand.map((c: Json) => card(c)).join("")}</div>`;
   }
-  return topBar(v, me) + (menuOpen ? menu(v) : "") + campScene(v) +
+  return topBar(v, me) + (menuOpen ? menu(v) : "") + (pairOpen || (paused && host) ? pairPanel() : "") + campScene(v) +
     `<main class="${fx.phase ? "enter" : ""}">${main}</main>` + logPanel(v) + dock(v, me);
 }
 
@@ -364,7 +568,10 @@ function menu(v: Json): string {
   return `<div class="menu enter">
     ${handover}
     ${end.length ? btn(end[0][1], "End the game for everyone", { cls: "danger", confirm: "End the game for everyone?" }) : ""}
-    <button data-ui="leave" class="${end.length ? "" : "danger"}" data-confirm="Leave the game? Your seat becomes free for someone else.">Leave game</button>
+    ${host ? `<button data-ui="pair">📱 Pair a phone</button>` : ""}
+    ${host
+      ? `<button data-ui="leave" class="danger" data-confirm="Stop hosting? The game lives on this phone, so it ends for everyone.">Stop hosting</button>`
+      : `<button data-ui="leave" class="${end.length ? "" : "danger"}" data-confirm="Leave the game? Your seat becomes free for someone else.">Leave game</button>`}
     <button data-ui="menu" class="link">Close</button>
     ${v.leader_id === v.you ? "" : `<p class="muted">The leader is ${esc(nameOf(v.leader_id))}.</p>`}
     <p class="muted">Difficulty: ${esc(difficultyName(v.difficulty))} (${Number(v.difficulty).toFixed(1)})</p>
@@ -526,7 +733,7 @@ function godsStrip(v: Json): string {
 function nightPanel(v: Json, me: Json): string {
   const e = v.last_event;
   let html = e ? `<div class="event-card${fx.phase ? " flip" : ""}">
-      ${e.image ? `<img class="event-art" src="/assets/${encodeURI(e.image)}" alt="" width="176" height="176">` : ""}
+      ${e.image ? `<img class="event-art" src="${asset(e.image)}" alt="" width="176" height="176">` : ""}
       <div class="ecat">${esc(e.category.icon)} ${esc(e.category.name)} · Night ${v.day}</div>
       <h2>${esc(e.name)}</h2>
       ${e.flavor ? `<p class="flavor">“${esc(e.flavor)}”</p>` : ""}
@@ -723,6 +930,13 @@ function bind(): void {
       if (ui === "menu") menuOpen = !menuOpen;
       else if (ui === "leave" || ui === "home") return leave();
       else if (ui === "reconnect") { lostConnection = false; view = null; return void enterRoom(roomId); }
+      else if (ui === "scan-again") return void joinByScan();
+      else if (ui === "scan-answer") return void scanAnswer();
+      else if (ui === "copy-invite") return copy(host?.invite?.code ?? "");
+      else if (ui === "copy-answer") return copy(answering?.code ?? "");
+      else if (ui === "cancel-answer") { answering?.cancel(); answering = null; return home(); }
+      else if (ui === "resume") return host?.resume();
+      else if (ui === "pair") { pairOpen = !pairOpen; menuOpen = false; }
       else if (ui.startsWith("god:")) godOpen = godOpen === ui.slice(4) ? null : ui.slice(4);
       else if (ui.startsWith("sac:")) sacrificeChoice = Number(ui.slice(4));
       render();
@@ -732,21 +946,25 @@ function bind(): void {
   });
 }
 
-/** The running theme's tagline and menu backdrop (the camp, behind home, lobby, game over). */
+/** The running theme's tagline and menu backdrop (the camp, behind home, lobby, game over),
+ * and how this page is hosted. Relative, so the static site also works in a sub-folder. */
 let tagline = "";
 let joinUrl: string | null = null;  // the address phones should open, if the server knows it
-fetch("/api/scenario").then((r) => r.json()).then((s: Json) => {
+
+function start(): void {
+  const initialRoom = new URLSearchParams(location.search).get("room");
+  if (mode === "server" && initialRoom && sessionStorage.getItem(pidKey(initialRoom.toUpperCase()))) {
+    myName = storage("name") ?? "";
+    enterRoom(initialRoom.toUpperCase());  // a reload rejoins automatically
+  } else {
+    home();
+  }
+}
+
+fetch("scenario.json").then((r) => r.json()).then((s: Json) => {
   tagline = s.tagline;
   joinUrl = s.url ?? null;
-  const el = document.getElementById("tagline");
-  if (el) el.textContent = tagline;
+  mode = s.mode === "static" ? "static" : "server";
+  scenarioId = s.id;
   if (s.backdrop) document.body.style.setProperty("--backdrop", `url("${asset(s.backdrop)}")`);
-}).catch(() => undefined);
-
-const initialRoom = new URLSearchParams(location.search).get("room");
-if (initialRoom && sessionStorage.getItem(pidKey(initialRoom.toUpperCase()))) {
-  myName = storage("name") ?? "";
-  enterRoom(initialRoom.toUpperCase());  // a reload rejoins automatically
-} else {
-  home();
-}
+}).catch(() => undefined).finally(start);

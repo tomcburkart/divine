@@ -14,3 +14,26 @@ jobs:
       - run: uv run pytest
       - run: uv run ruff check .
       - run: uv run mypy
+
+  # The web client and static mode: the committed build output must match the TypeScript,
+  # and the shipped Python package must run under the shipped Pyodide like under CPython.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - name: Committed build output is up to date
+        run: git diff --exit-code src/divine/web/static
+      - run: uv run python scripts/build_static.py
+      - run: npm run smoke
+        working-directory: web

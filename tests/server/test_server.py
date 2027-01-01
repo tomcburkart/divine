@@ -157,11 +157,13 @@ def test_rejoin_takes_a_free_seat(client: TestClient):
             a.send_json({"type": "ready"})
             b.send_json({"type": "ready"})
             recv_until(b, "game_state")
-        info = client.get(f"/api/rooms/{room}").json()
-        assert info["started"] and {"id": idb, "connected": False}.items() <= next(
-            p for p in info["players"] if p["id"] == idb
-        ).items()
         with client.websocket_connect(f"/ws/{room}") as c:
+            info = c.receive_json()  # sent as soon as the connection opens
+            assert info["type"] == "room_info" and info["v"] == 4
+            assert info["started"] and not info["paused"]
+            assert {"id": idb, "connected": False}.items() <= next(
+                p for p in info["players"] if p["id"] == idb
+            ).items()
             assert join(c, "Cy", idb) == idb
             assert recv_until(c, "game_state")["view"]["you"] == idb
 
@@ -169,14 +171,20 @@ def test_rejoin_takes_a_free_seat(client: TestClient):
 def test_invalid_action_error(client: TestClient):
     room = client.post("/api/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room}") as a:
+        assert a.receive_json()["type"] == "room_info"
         a.send_json({"type": "player_action", "action": {"type": "EndEvening"}})
-        assert a.receive_json()["type"] == "error"
+        assert "join first" in a.receive_json()["message"]
+        a.send_text("not json")
+        assert "malformed" in a.receive_json()["message"]
+    with client.websocket_connect("/ws/NOPE") as b:
+        assert b.receive_json()["message"] == "no such room"
 
 
 def test_theme_images_are_served(client: TestClient):
     response = client.get("/assets/events/storm.webp")
     assert response.status_code == 200 and response.content[:4] == b"RIFF"
-    assert client.get("/api/scenario").json()["id"] == "exile"
+    info = client.get("/scenario.json").json()
+    assert info["id"] == "exile" and info["mode"] == "server"
 
 
 def test_leader_sets_difficulty_before_the_start():
@@ -200,9 +208,9 @@ def test_lobby_learns_where_others_should_join(monkeypatch: pytest.MonkeyPatch):
     from divine.cli.main import _public_url
 
     with TestClient(create_app(public_url="http://192.168.1.20:8000")) as c:
-        assert c.get("/api/scenario").json()["url"] == "http://192.168.1.20:8000"
+        assert c.get("/scenario.json").json()["url"] == "http://192.168.1.20:8000"
     with TestClient(create_app()) as c:
-        assert c.get("/api/scenario").json()["url"] is None
+        assert c.get("/scenario.json").json()["url"] is None
     monkeypatch.setenv("DIVINE_PUBLIC_URL", "http://10.0.0.5:9000/")
     assert _public_url("0.0.0.0", 8000) == "http://10.0.0.5:9000"
     monkeypatch.delenv("DIVINE_PUBLIC_URL")
@@ -213,7 +221,10 @@ def test_installed_package_ships_the_web_client():
     from divine.server import app as server_app
 
     assert (server_app.WEB_DIR / "index.html").is_file()
-    assert (server_app.WEB_DIR / "static" / "main.js").is_file()
+    modules = ("main.js", "transport.js", "codec.js", "pairing.js", "host.js")
+    for name in modules:
+        assert (server_app.WEB_DIR / "static" / name).is_file()
     with TestClient(create_app()) as c:
         assert c.get("/").status_code == 200
-        assert c.get("/static/main.js").status_code == 200
+        for name in modules:  # main.js imports the others
+            assert c.get(f"/static/{name}").status_code == 200

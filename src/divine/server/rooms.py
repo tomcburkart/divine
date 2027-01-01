@@ -1,4 +1,5 @@
-"""Lightweight in-memory rooms. They vanish when the server stops."""
+"""Lightweight in-memory rooms. The server forgets them when it stops; the browser host
+saves a snapshot (``GameRoom.to_dict``) after every change so a reload can resume."""
 
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ from ..engine import (
     SetLeader,
     action_from_dict,
     action_to_dict,
+    state_from_dict,
+    state_to_dict,
 )
 from ..scenarios import DEFAULT
 
@@ -42,6 +45,8 @@ class GameRoom:
     seed: int | None = None
     scenario: Scenario = DEFAULT
     difficulty: float | None = None  # None: the scenario's default
+    # A restored room waits for its players: no automatic moves until ``resume``.
+    paused: bool = False
 
     @property
     def difficulty_level(self) -> float:
@@ -114,6 +119,14 @@ class GameRoom:
             raise RoomError(str(exc)) from exc
         self._maintain()
 
+    def resume(self) -> None:
+        """End the pause after a restore. Lobby seats nobody came back to are dropped."""
+        self.paused = False
+        if not self.started:
+            for pid in [p.id for p in self.players.values() if not p.connected]:
+                del self.players[pid]
+        self._maintain()
+
     def _maintain(self) -> None:
         """Keep the game moving despite absent players. Runs after every change.
 
@@ -123,7 +136,7 @@ class GameRoom:
         exactly.
         """
         game = self.game
-        if game is None or game.is_over:
+        if game is None or game.is_over or self.paused:
             return
         leader = game.state.leader_id
         if not self.players[leader].connected:
@@ -154,7 +167,49 @@ class GameRoom:
             "view": self.game.observe(player_id).view,
             "legal_actions": [action_to_dict(a) for a in self.game.legal_actions(player_id)],
             "seats": self.lobby_view(),
+            "paused": self.paused,
         }
+
+
+    def to_dict(self) -> dict[str, Any]:
+        """A JSON-safe snapshot with the full game state: never send it to a client."""
+        game = None
+        if self.game is not None:
+            game = {
+                "state": state_to_dict(self.game.state),
+                "history": [[pid, action_to_dict(a)] for pid, a in self.game.history],
+            }
+        return {
+            "room_id": self.room_id,
+            "scenario_id": self.scenario.id,
+            "seed": self.seed,
+            "difficulty": self.difficulty,
+            "players": [
+                {"id": p.id, "name": p.name, "ready": p.ready} for p in self.players.values()
+            ],
+            "game": game,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], scenario: Scenario) -> GameRoom:
+        """Restore a snapshot. Every seat starts free and the room paused, so nobody is
+        moved for automatically before they had a chance to come back."""
+        if data["scenario_id"] != scenario.id:
+            raise RoomError(f"snapshot is for scenario {data['scenario_id']!r}")
+        room = cls(
+            data["room_id"],
+            seed=data["seed"],
+            scenario=scenario,
+            difficulty=data["difficulty"],
+            paused=True,
+        )
+        for p in data["players"]:
+            room.players[p["id"]] = LobbyPlayer(p["id"], p["name"], p["ready"], connected=False)
+        if data["game"] is not None:
+            game = Game.from_state(state_from_dict(data["game"]["state"]), scenario)
+            game.history = [(pid, action_from_dict(a)) for pid, a in data["game"]["history"]]
+            room.game = game
+        return room
 
 
 class RoomManager:
@@ -173,3 +228,8 @@ class RoomManager:
 
     def get(self, room_id: str) -> GameRoom | None:
         return self.rooms.get(room_id.upper())
+
+    def add(self, room: GameRoom) -> GameRoom:
+        """Register a restored room."""
+        self.rooms[room.room_id] = room
+        return room

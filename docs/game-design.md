@@ -132,7 +132,31 @@ random connected player becomes leader.
 ## Leaving
 
 Any player can leave a game from the menu; their seat becomes free for someone else to take
-over. When a game is over (won, lost or ended), everyone returns to the main screen.
+over. When a game is over (won, lost or ended), everyone returns to the main screen. A
+player who loses the connection can come back into their own seat, or anyone can take a
+free seat.
+
+## Hosting and joining
+
+Everyone plays in the same room, on the same Wi-Fi. There are two ways to host, and the
+game is the same in both:
+
+- **One phone hosts** (the website). Nothing to install and no server. One player taps
+  **Host a game**, and their phone runs the game for everyone while they play on it too.
+  Every other player taps **Join a game** and pairs with two scans: they scan the host's
+  invite, then the host scans the answer their phone shows. There is no room code.
+  - The host can see the whole game state in their browser if they go digging, private
+    cards included. That is accepted: it's a friendly game among people in one room.
+  - The host's phone is the game. It must stay awake with the page open (the page keeps the
+    screen on); if it closes the page, the game stops for everyone.
+  - A player who drops out (their phone slept, or they reloaded) pairs again: the host taps
+    ☰ → **Pair a phone** and they scan as before, and they get their seat back.
+  - The host's phone saves the game after every move. If it reloads, the host taps
+    **Resume the saved game**, and the game comes back **paused**: nobody is moved for
+    automatically (no 0-faith lock-ins) while the others pair again. The host taps
+    **Continue** when everyone is back, or to go on without those who aren't.
+- **A computer hosts** (`divine server`, with uv or Docker). Players open the address it
+  prints, one creates a game, and the others join with the 4-character room code.
 
 ## Player count
 

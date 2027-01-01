@@ -102,6 +102,21 @@
     .banner { border-radius: .7rem; padding: .65rem .8rem; margin: .6rem 0; background: var(--surface-2); }
     .banner.warn { border: 1px solid var(--danger); }
 
+    /* Static mode: pairing phones by QR code. */
+    .pair { background: var(--surface); border: 1px solid var(--line); border-radius: .8rem; padding: .4rem .9rem .7rem; margin: .8rem 0; }
+    .pair h3 { margin-top: .5rem; }
+    .pair .steps { text-align: left; padding-left: 1.2rem; margin: .3rem 0 .6rem; }
+    .qr { width: min(17rem, 78vw); margin: .4rem auto; background: #fff; border-radius: .6rem; padding: .3rem; line-height: 0; }
+    .qr svg { width: 100%; height: auto; }
+    .qr p { line-height: 1.4; padding: 5rem .5rem; margin: 0; }
+    #scanner { position: fixed; inset: 0; z-index: 50; background: rgb(16 22 47 / .92); display: grid; place-items: center; padding: 16px; }
+    .scan-box { width: min(26rem, 100%); background: var(--surface); color: var(--text); border-radius: 1rem; padding: .6rem 1rem 1rem; }
+    .scan-view { position: relative; aspect-ratio: 1; background: #000; border-radius: .7rem; overflow: hidden; margin-bottom: .7rem; }
+    .scan-view video { width: 100%; height: 100%; object-fit: cover; }
+    .scan-note { position: absolute; inset: auto 0 0; margin: 0; padding: .5rem; background: rgb(0 0 0 / .55); color: #fff; text-align: center; }
+    .scan-box label { display: block; }
+    .scan-box .row input { text-transform: none; letter-spacing: normal; text-align: left; }
+
     .pips { display: inline-flex; gap: 3px; }
     .pip { width: .8rem; height: .8rem; border-radius: 50%; border: 2px solid var(--accent); display: inline-block; }
     .pip.on { background: var(--accent); }
@@ -382,6 +397,6 @@
 <body data-phase="home">
   <div id="app"></div>
   <div id="toast" role="status"></div>
-  <script type="module" src="/static/main.js"></script>
+  <script type="module" src="static/main.js"></script>
 </body>
 </html>

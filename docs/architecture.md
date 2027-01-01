@@ -1,10 +1,18 @@
 # Architecture
 
 ```
-Engine (pure Python)  ←  Server (FastAPI/WebSocket)  ←  Browser client
-   ↑            ↑
+Engine (pure Python) ← rooms.py ← hub.py ─┬─ app.py (FastAPI, WebSocket)      [server mode]
+   ↑            ↑                          └─ browser_host.py (Pyodide)        [static mode]
 scenarios/   CLI / simulation / AI agents
+                                       Browser client ── WebSocket | WebRTC | local call
 ```
+
+There are two ways to host, sharing every line of Python:
+
+- **Server mode:** a computer runs `divine server`; phones connect over WebSockets.
+- **Static mode:** the website is plain files. One phone hosts: it runs the same Python
+  package under Pyodide (CPython compiled to WebAssembly), and the other phones connect to
+  it directly over WebRTC data channels, paired by QR codes.
 
 ## Engine (`divine.engine`)
 
@@ -101,7 +109,9 @@ engine types from `engine/scenario.py` (`CardDef`, `EventDef`, `ProjectDef`, `Pe
 - **Choosing a theme:** every `*.toml` in the directory is loaded into `SCENARIOS`.
   `DEFAULT` is `exile` (the Greek-flavoured theme), and `placeholder` is the
   mechanics-only set the tests use. `divine --scenario <id or path> server|play|simulate`
-  picks one, and `GET /api/scenario` exposes its name and tagline to the client.
+  picks one, and `scenario.json` (`hub.scenario_info`) gives the page its name, tagline,
+  backdrop and hosting mode: the server answers `GET /scenario.json`, and the static build
+  writes the file.
 
 Effects are typed fields, not code:
 - **events:** `target` (`all`/`random`/`weakest`), `faith`, `draw`, `lose_cards`, and a
@@ -117,8 +127,8 @@ never disagree with the rules. A new effect kind needs a field in `engine/scenar
 handling in `rules.py`, a sentence in `views.py`, and a key in the loader.
 
 **Images.** Each theme has an asset folder next to its file with the same name
-(`exile.toml` → `exile/`). The server serves the active theme's folder at `/assets/`, and
-views send image paths relative to it.
+(`exile.toml` → `exile/`). The server serves the active theme's folder at `/assets/` (the
+static build copies it to `assets/`), and views send image paths relative to it.
 - Resources, relics, consumables, perks, projects and events each use their explicit `image` field,
   or else `<section>/<id>.webp` (also `.png`, `.jpg`), or else `<section>/generic.webp`,
   or else nothing, in which case the UI shows the item's emoji `icon`.
@@ -139,7 +149,7 @@ views send image paths relative to it.
   fewer gods stand closer. The picture's empty clearings are kept free for projects.
 
 The rules never read it. Views pass it to clients (`view.scenario.camp`), and
-`GET /api/scenario` returns the backdrop. A theme without `[camp]` falls back to the row of
+`scenario.json` has the backdrop. A theme without `[camp]` falls back to the row of
 god chips.
 
 **Sprites.** A perk's `sprites` are its poses in the camp: an explicit list, or by default
@@ -181,23 +191,46 @@ everyone has passed, the leader moves the game on (`Begin`, `EndNight`, `EndEven
 
 ## Server (`divine.server`)
 
-Server-authoritative. `app.py` only translates messages to `GameRoom` calls and broadcasts
-each player their own `state_view`; no rules live there.
+Server-authoritative, in either mode: clients only ever see their own view. No rules live
+in this package; it connects players to `GameRoom`s.
 
-- **Protocol** (`protocol.py`): versioned JSON messages, `"v": 3`.
-  - Client to server: `join_game {name, player_id?}`, `ready`,
+- **Hub** (`hub.py`): the message logic, with no transport and no FastAPI import, so it runs
+  under Pyodide too. `Hub.open(conn_id, room_id)`, `receive(conn_id, msg)` /
+  `receive_text` and `close(conn_id)` return a list of outputs: `Send(conn_id, msg)` or
+  `Close(conn_id)`. The hub maps connections to seats and decides who gets which message
+  (each player their own `state_view`). `close` is safe to call twice. `scenario_info` makes
+  the `scenario.json` dict for both modes.
+- **FastAPI adapter** (`app.py`, server mode): gives each WebSocket a connection id, feeds
+  its messages to the hub and carries out the outputs. Also `POST /api/rooms` (create a
+  room), `GET /scenario.json`, the page, `/static/` and the theme's `/assets/`.
+- **Browser host** (`browser_host.py`, static mode): `BrowserHost(scenario_id)` wraps a hub
+  with one room for `web/src/host.ts`. Everything in and out is a JSON string, so no
+  Pyodide proxies leak: `create_room`, `open`/`receive`/`close` (→ `[{"to", "msg"}` or
+  `{"to", "close": true}]`), `snapshot`, `restore` and `resume`.
+- **Protocol** (`protocol.py`): versioned JSON messages, `"v": 4`.
+  - Client to hub: `join_game {name, player_id?}`, `ready`,
     `set_difficulty {difficulty}` (only the first seat, only before the start),
     `player_action {action}`, `leave_game`.
-  - Server to client: `player_joined` (sent for every lobby change, with `players` and
-    `difficulty`), `player_left`, `game_started`, `game_state {view, legal_actions, seats}`,
-    `error`.
-- **Rooms** (`rooms.py`): in memory, with no persistence. Room players are the seats, in
-  join order. The first to join is seat 0, and therefore the initial leader.
+  - Hub to client: `room_info {room_id, started, players, difficulty, paused}` (sent as soon
+    as a connection opens, and again to connections that haven't joined whenever the seats
+    change), `player_joined` (sent for every lobby change, with `players`, `difficulty`
+    and `paused`), `player_left`, `game_started`,
+    `game_state {view, legal_actions, seats, paused}`, `error`.
+- **Rooms** (`rooms.py`): in memory. Room players are the seats, in join order. The first to
+  join is seat 0, and therefore the initial leader.
+  - **Snapshots:** `GameRoom.to_dict()` / `from_dict()` save and restore a room: seats,
+    seed, difficulty, and the game as `state_to_dict` plus its action history. A snapshot
+    holds hidden information, so it never goes to a client. Only static mode uses them:
+    the host phone saves one after every change.
+  - **Pause:** a restored room starts with every seat free and `paused` set, and
+    `_maintain()` does nothing while paused, so nobody is moved for while the others
+    reconnect. `resume()` (the host's Continue) ends the pause; in a lobby it also drops
+    seats nobody came back to.
 - **Seats.** After the start no new seats can be added. A disconnected seat is free, and
   `join_game` with a free seat's `player_id` takes it over. There is no auth; we rely on
-  players' good intent. The browser remembers its player id in `sessionStorage` for
-  automatic rejoin. `GET /api/rooms/{id}` lists seats with their `connected` flag so a
-  client can offer free ones.
+  players' good intent. The browser remembers its player id in `sessionStorage` (the
+  static host keeps its own with the saved game), and `room_info` tells it whether its seat
+  is free, or which seats a newcomer can pick.
 - **`GameRoom._maintain()`** runs after every change, issuing moves on behalf of absent
   players through `Game.step` (recorded in the history, so replay still works):
   - If the leader's seat is free, a random connected god becomes leader via `SetLeader`.
@@ -214,14 +247,59 @@ each player their own `state_view`; no rules live there.
   `main`, versions from `v*` tags).
 - **Join address:** `divine server` passes the address others should open
   (`DIVINE_PUBLIC_URL`, otherwise the detected LAN address, none inside a container) to
-  `create_app(public_url=...)`; `/api/scenario` returns it as `url`, and the lobby shows it
+  `create_app(public_url=...)`; `/scenario.json` returns it as `url`, and the lobby shows it
   instead of `localhost`.
+- **Static website:** `scripts/build_static.py` (standard library only, after
+  `npm ci && npm run build`) writes `site/`:
+  - the page and its compiled modules, and the QR libraries in `static/vendor/`
+    (`qrcode.mjs` from qrcode-generator, `jsQR.js`)
+  - Pyodide's five core files in `pyodide/` (no extra Python packages are needed)
+  - the theme's pictures in `assets/`, and `scenario.json` with `mode: "static"`
+  - `divine.zip`: the package without `web/`, `cli/` and `server/app.py`. Each theme's
+    pictures are zero-byte stubs with the same names inside it: the loader only checks
+    that image files exist, so the paths come out exactly as from the real package, and
+    the pictures aren't downloaded twice.
+  - `licenses/` (with `web/THIRD-PARTY-NOTICES.md`) and `.nojekyll`
+
+  The `pages.yml` workflow builds it on every push to `main` and deploys it to GitHub
+  Pages. `ci.yml` checks that the committed `main.js` etc. match the TypeScript, and runs
+  `npm run smoke` (`web/scripts/smoke.mjs`): a whole scripted game must end in the same
+  state under the shipped Pyodide as under CPython; a `BrowserHost` session goes through
+  save, restore and resume; and pairing codes round-trip.
 
 ## Frontend (`web/` and `src/divine/web/`)
 
-Framework-free TypeScript (`web/src/main.ts`, compiled to the committed
-`src/divine/web/static/main.js`). The page and the build output sit inside the Python package
-so an installed copy can serve them. Styles are inline in `src/divine/web/index.html`, with colour tokens re-themed per phase via `body[data-phase]`.
+Framework-free TypeScript in ES modules, compiled by `tsc` alone (no bundler) to the
+committed `src/divine/web/static/*.js`, which the browser loads natively. The page and the
+build output sit inside the Python package so an installed copy can serve them. Every URL is
+relative (`static/main.js`, `assets/…`, `scenario.json`, `api/rooms`, `ws/…`), so the site
+also works in a sub-folder like `https://<user>.github.io/divine/`.
+- **`main.ts`**: the screens. At startup it reads `scenario.json`: `mode: "server"` shows
+  Create / Join by code, `mode: "static"` shows Host a game / Join a game.
+- **`transport.ts`**: one `Transport` interface (`send`, `close`, `onmessage`, `onclose`)
+  with `WsTransport` (server mode), `PeerTransport` (a joining phone's WebRTC data
+  channel) and `LocalTransport` (the host phone's own player, calling the in-browser hub).
+  Every connection starts with `room_info`, so joining works the same everywhere. Data
+  channel messages are split into 16,000-character chunks (`+` more follows, `.` last).
+  `PROTOCOL_VERSION` lives here.
+- **`codec.ts`** (no DOM, tested in Node): pairing codes, `DV1.o.<data>` for an invite
+  (WebRTC offer) and `DV1.a.<data>` for an answer; `<data>` is the SDP, deflated
+  (`CompressionStream`) and base64url-encoded, about 640 characters (a version 16 QR
+  code). Decoding the wrong kind gives a message fit for the player.
+- **`pairing.ts`**: WebRTC with `iceServers: []`: no STUN or TURN, the phones share a
+  network. An `Invite` is an offer with a data channel, encoded once ICE gathering is
+  complete (3 s at most); `accept(answer)` waits up to 15 s for the channel to open.
+  `answerInvite` is the joining side. `qrSvg` draws codes, and `scan()` is a full-screen
+  camera overlay (jsQR, about 8 frames a second) outside `#app`, so re-renders don't
+  disturb it, with a paste box as the fallback. The QR libraries load on first use.
+- **`host.ts`** (loaded only by the host phone): `Host.start` loads Pyodide and
+  `divine.zip`, then creates a `BrowserHost`. It routes the hub's outputs to data channels
+  and to the local transport, pairs phones (one invite at a time; a new one is prepared as
+  soon as one is used), and saves `snapshot()` to `localStorage` (`divine-host`) after
+  every call. A dropped peer (channel closed, or connection failed or interrupted for
+  10 s) is closed in the hub, which frees its seat.
+- **Staying connected:** every phone holds a Screen Wake Lock while connected (taken again
+  when the page becomes visible), and the host page warns before it is closed. Styles are inline in `src/divine/web/index.html`, with colour tokens re-themed per phase via `body[data-phase]`.
 - **The camp scene** (`campScene`) places each god on the ring around the fire
   (`ringSpot`). A `.spot` is the point under the god's feet and makes no stacking
   context, so gods further back are drawn behind those in front (`--z`) and every name
@@ -234,7 +312,7 @@ so an installed copy can serve them. Styles are inline in `src/divine/web/index.
   (`poseOf`) survive re-renders, so a server update doesn't make everyone change at once; the hover is a CSS animation with a
   different phase per seat.
 - **The menus** draw the theme's backdrop through `body::before` and the CSS variable
-  `--backdrop`, set from `/api/scenario` at startup.
+  `--backdrop`, set from `scenario.json` at startup.
 Animations are pure CSS keyframes. Each re-render replaces the page's HTML, so on every
 server update `diff()` compares the new view with the previous one (`Fx`), and only the
 changed things get animation classes:
@@ -254,11 +332,24 @@ client renders the server's view and offers only the server-supplied legal actio
   (tap one for perk and cards), the phase's main panel, and the phase's main button pinned at
   the bottom.
 - **Day:** picking an amount is local UI state; "Lock in" sends it.
-- **Rejoining:** the room code goes into the URL (`?room=`), so a reload rejoins the same
-  seat. Joining a started game shows a seat picker.
+- **Rejoining:** in server mode the room code goes into the URL (`?room=`), so a reload
+  rejoins the same seat. In static mode a dropped phone pairs again (the host's ☰ →
+  Pair a phone) and gets its seat back. Joining a started game shows a seat picker, which
+  updates as seats come free.
+- **Pausing:** while `paused` is set, a banner says so; the host's has the Continue button,
+  and the host's pairing panel stays open.
 - **Leaving:** "Leave game" and "Back to main screen" send `leave_game` and forget the seat.
+  On the host phone the button is "Stop hosting", which ends the game for everyone and
+  forgets the saved game.
 
 ## Hosting
 
-LAN-only by design: it is an in-person social game. No accounts, database or cloud. A possible
-later addition is a QR code on the host screen that points to its LAN address.
+In-person play only: every phone is in the same room, on the same network. No accounts, no
+database, no cloud backend.
+- **Static mode** is plain files on GitHub Pages (HTTPS, which the camera needs). Pairing
+  uses no signalling server and no STUN or TURN; the phones connect directly, usually via
+  mDNS (`….local`) host candidates. Networks that keep devices apart (guest or hotel
+  Wi-Fi) can't work, in either mode. The host phone holds the full game state (the owner
+  accepted this), and it is the single point of failure; saved games and the pause cover
+  reloads.
+- **Server mode** needs a computer on the network running `divine server`.

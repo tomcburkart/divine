@@ -16,7 +16,10 @@ restored with relics. Python package `divine`. Non-commercial fan project.
 
 `docs/architecture.md` ("Planned changes") says how they map onto the engine.
 
-The full day cycle is implemented and playable on phones. **Content lives in TOML theme
+The full day cycle is implemented and playable on phones, hosted two ways with the same
+Python code: **static mode** (a website; one phone hosts by running the package under
+Pyodide, the others connect to it over WebRTC, paired by QR codes) and **server mode**
+(`divine server` on a computer, WebSockets). **Content lives in TOML theme
 files** in `src/divine/scenarios/`: `exile.toml` is the default theme, and
 `placeholder.toml` is the mechanics-only set the tests use. Pick one with
 `divine --scenario <id or path> server`.
@@ -32,19 +35,25 @@ uv run divine server                      # LAN server on 0.0.0.0:8000, prints p
 uv run divine play --players 2            # terminal hot-seat
 uv run divine simulate --games 1000 --players 2,4,6 --team idle --team steward --difficulty 6
                                           # balance benchmark (see docs/balance.md)
-cd web && npm install && npm run build    # recompile web/src/main.ts -> src/divine/web/static/main.js
+cd web && npm install && npm run build    # recompile web/src/*.ts -> src/divine/web/static/*.js
+uv run python scripts/build_static.py     # static website -> site/ (needs web/node_modules)
+uv run python -m http.server -d site 8080 # try static mode at http://localhost:8080
+cd web && npm run smoke                   # static mode under Pyodide in Node (after build_static)
 ```
 
 Run pytest, ruff and mypy before considering a change done. For UI changes, also run the
-server and click through a game on a phone-sized browser window.
+server and click through a game on a phone-sized browser window. For changes to the web
+client, the hub or anything the host phone imports, also build the static site, run
+`npm run smoke`, and play static mode in a few windows (the pairing screens have a
+paste-code fallback, so no camera is needed; `localhost` counts as secure for WebRTC).
 
 ## Architecture (dependency direction is strict)
 
 ```
-engine/  ← server/ (FastAPI)  ← web/ (TS browser client)
-   ↑   ↑
+engine/ ← server/rooms.py ← server/hub.py ─┬─ server/app.py (FastAPI)          [server mode]
+   ↑   ↑                                    └─ server/browser_host.py (Pyodide) [static mode]
    │  scenarios/ (TOML themes + loader.py; imports engine/scenario.py types only)
-cli/, simulate.py, agents/
+cli/, simulate.py, agents/            web/ (TS client: WebSocket | WebRTC | local transport)
 ```
 
 `docs/architecture.md` describes each module in detail; the essentials:
@@ -71,7 +80,8 @@ cli/, simulate.py, agents/
 - **Hidden information**: only `Game.observe(pid)` / `views.player_view` may reach clients.
   It hides other players' private cards and plans, and the deck order, seed and RNG state.
   **The shared log goes to everyone, so never name a private card in a log line**: use
-  `rules.describe`.
+  `rules.describe`. (In static mode the host phone holds the full state in its browser; the
+  owner accepts that. Other phones still only get their own views.)
 - **Cards are conserved**: they only move between deck, hands, pledges, loot and discard.
 - **Agents** implement `PlayerAgent.act(observation, legal_actions) -> Action | None`
   (`agents/__init__.py`; None passes); `simulate.play_game` runs them with no server.
@@ -83,30 +93,47 @@ cli/, simulate.py, agents/
 
 ### Server (`server/`)
 
-- `app.py` only translates WebSocket JSON to `GameRoom` calls and broadcasts per-player views.
-  **No rules in the server.**
-- `rooms.py`: in-memory `RoomManager`/`GameRoom` (lost on restart, never garbage-collected).
-  4-hex-char room codes, max 8 seats. No auth: a disconnected seat is free and anyone can take
-  it by sending its `player_id`. `GameRoom._maintain()` runs after every change and acts for
-  absent players through `Game.step` (so it is in the history): it hands leadership away from
-  a free seat and locks in `Sacrifice(0)` for absent gods.
-- `protocol.py`: versioned messages (`"v": 3`). Client→server: `join_game`, `ready`,
+- **No rules in the server**, in either mode; `host.ts` in the browser only routes messages.
+- `hub.py`: the transport-free message logic shared by both modes. `Hub.open/receive/close`
+  return `Send(conn_id, msg)` / `Close(conn_id)` outputs. It must not import FastAPI or
+  anything else Pyodide lacks (multiprocessing, say; `simulate.py` imports its process pool
+  lazily for this reason). A test checks that `browser_host` imports without FastAPI.
+- `app.py` (server mode) only carries WebSocket messages to and from the hub. `browser_host.py`
+  (static mode) wraps the hub for Pyodide, JSON strings in and out.
+- `rooms.py`: in-memory `RoomManager`/`GameRoom` (never garbage-collected). 4-hex-char room
+  codes, max 8 seats. No auth: a disconnected seat is free and anyone can take it by sending
+  its `player_id`. `GameRoom._maintain()` runs after every change and acts for absent players
+  through `Game.step` (so it is in the history): it hands leadership away from a free seat
+  and locks in `Sacrifice(0)` for absent gods. `to_dict`/`from_dict` snapshot a room (the
+  host phone saves one after every change); a restored room is `paused`, and `_maintain`
+  does nothing until `resume()`.
+- `protocol.py`: versioned messages (`"v": 4`). Client→hub: `join_game`, `ready`,
   `set_difficulty` (first seat, before the start), `player_action`, `leave_game`.
-  Server→client: `player_joined` (also any lobby change, with `difficulty`), `player_left`,
-  `game_started`, `game_state` (`{view, legal_actions, seats}`), `error`. If you change a
-  message shape, bump the version in both `protocol.py` and `web/src/main.ts`.
-- The client renders whatever `legal_actions` the server sends; it never decides legality.
+  Hub→client: `room_info` (first on every connection, and to unjoined connections when seats
+  change), `player_joined` (also any lobby change, with `difficulty` and `paused`),
+  `player_left`, `game_started`, `game_state` (`{view, legal_actions, seats, paused}`),
+  `error`. If you change a message shape, bump the version in both `protocol.py` and
+  `web/src/transport.ts`.
+- The client renders whatever `legal_actions` the hub sends; it never decides legality.
 - Websocket tests must use the `client` fixture (`with TestClient(app) as client`). Without
   the `with`, every socket runs on its own thread and event loop, and broadcasts to the
-  other sockets get lost now and then, so tests hang at random.
+  other sockets get lost now and then, so tests hang at random. Test message logic through
+  `Hub` directly (`tests/server/test_hub.py`) where you can.
 
 ### Web client (`web/`)
 
-- Framework-free TypeScript, no bundler. The source is `web/src/main.ts`; the page
-  (`index.html`, with all styles) and the build output live inside the package in
-  `src/divine/web/`, so an installed wheel serves them too. **`src/divine/web/static/main.js`
-  is committed build output** so the server runs without Node — after editing
-  `web/src/main.ts`, run `npm run build` and commit both files.
+- Framework-free TypeScript, no bundler: ES modules compiled by `tsc` alone. `main.ts`
+  (screens), `transport.ts` (WebSocket / WebRTC / local, and `PROTOCOL_VERSION`),
+  `codec.ts` (pairing codes), `pairing.ts` (WebRTC, QR display and scanning), `host.ts`
+  (Pyodide host, loaded only when hosting). The page (`index.html`, with all styles) and the
+  build output live inside the package in `src/divine/web/`, so an installed wheel serves
+  them too. **`src/divine/web/static/*.js` is committed build output** so the server runs
+  without Node — after editing `web/src/`, run `npm run build` and commit both (CI checks).
+- Every URL in the client is relative (`assets/…`, `scenario.json`), because the website
+  lives in a sub-folder on GitHub Pages.
+- Pyodide and the QR libraries are pinned npm dependencies, copied into the static site by
+  `build_static.py`; they are not in the wheel. Update `web/THIRD-PARTY-NOTICES.md` when
+  their versions change.
 
 ### Distribution
 
@@ -115,9 +142,15 @@ cli/, simulate.py, agents/
   files explicitly in `pyproject.toml`, anchored with `/` so nothing in `web/node_modules`
   sneaks in.
 - `Dockerfile` installs the package and runs `divine server`; `.github/workflows/docker.yml`
-  publishes it to `ghcr.io/tomcburkart/divine`. `.github/workflows/ci.yml` runs the checks.
+  publishes it to `ghcr.io/tomcburkart/divine`. `.github/workflows/ci.yml` runs the checks,
+  including the committed web build and the Pyodide smoke test.
 - A container can't see the host's network address, so `divine server` reads
-  `DIVINE_PUBLIC_URL`; `/api/scenario` hands it (or the detected LAN address) to the lobby.
+  `DIVINE_PUBLIC_URL`; `/scenario.json` hands it (or the detected LAN address) to the lobby.
+- The static website: `scripts/build_static.py` writes `site/` (not `dist/`, which `uv build`
+  uses): page, modules, QR libraries, Pyodide's core files, theme `assets/`,
+  `scenario.json`, and `divine.zip` (the package minus `web/`, `cli/`, `server/app.py`, with
+  zero-byte stubs for the theme pictures, which the loader only checks exist).
+  `.github/workflows/pages.yml` deploys it to GitHub Pages from `main`.
 - Licenses: code MIT (`LICENSE`), theme content and art CC BY-NC 4.0 (`LICENSE-CONTENT`).
 
 ## Adding or changing a mechanic — checklist
@@ -134,6 +167,7 @@ cli/, simulate.py, agents/
    `placeholder.toml` for tests.
 5. Random effects draw from the passed-in `rng`, never a fresh one.
 6. Update `web/src/main.ts` if it needs to display the new state, then rebuild.
+   New state must survive `GameRoom.to_dict`/`from_dict` (the host phone's saved game).
 7. Add engine tests (`tests/engine/`). The tests' `make()` helper gives players 3 faith, no
    perk and empty hands. Pin `event_deck` when a test crosses a night.
 
@@ -160,4 +194,6 @@ cli/, simulate.py, agents/
   TOML. Never rename ids in `placeholder.toml`, because the tests use them.
 - **Animations** (`web/src/main.ts`) must only play for what changed: add classes based on
   the `Fx` diff, never unconditionally, because every update re-renders the page's HTML.
-- LAN-only, in-person play: don't add accounts, databases or cloud hosting.
+- In-person play only, everyone on the same network. The website is plain files: don't add
+  accounts, databases, a backend, or signalling/STUN/TURN servers (WebRTC pairing is done by
+  QR codes, with `iceServers: []`).

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 
 from .agents import PlayerAgent, RandomAgent, ScriptedAgent, parse_strategy
@@ -143,6 +142,9 @@ def benchmark(
     if workers == 1:
         outcomes = [o for job in jobs for o in _batch(job)]
     else:
+        # Imported here: the browser host (Pyodide) imports this module but has no processes.
+        from concurrent.futures import ProcessPoolExecutor
+
         with ProcessPoolExecutor(workers) as pool:
             outcomes = [o for batch in pool.map(_batch, jobs) for o in batch]
     return summarize(outcomes, players)
